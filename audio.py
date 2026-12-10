@@ -1,0 +1,97 @@
+"""Reproduz ambientes e efeitos sem exigir áudio para abrir o jogo."""
+
+from pathlib import Path
+from random import Random
+from time import monotonic
+
+SONS = Path(__file__).resolve().parent / "sons"
+EFEITOS = {
+    "venda": "Ding", "craft": "Craft_saw_and_hammer", "cura": "Drink_tap",
+    "ataque": "Stab", "save": "Make_a_note",
+}
+APRESENTACOES = ("Bardo_1", "Bardo_2", "Rocker_melody_1", "Rocker_melody_2")
+
+
+class Audio:
+    """Gerencia canais independentes para ambiente, bardo e efeitos."""
+
+    def __init__(self) -> None:
+        self.mudo = False
+        self.disponivel = False
+        self.local = ""
+        self.prazo_saida: float | None = None
+        self.efeitos = {}
+        self.sorteio = Random()
+        try:
+            from pygame import error, mixer
+        except ImportError:
+            return
+        try:
+            mixer.init()
+            mixer.set_reserved(2)
+            self.ambiente = mixer.Channel(0)
+            self.bardo = mixer.Channel(1)
+            self.faixa_taverna = self.carregar(mixer, "Restaurant_background")
+            self.repertorio = [self.carregar(mixer, faixa) for faixa in APRESENTACOES]
+            self.efeitos = {
+                evento: self.carregar(mixer, faixa) for evento, faixa in EFEITOS.items()
+            }
+            for efeito in self.efeitos.values():
+                efeito.set_volume(0.24)
+            self.mixer = mixer
+            self.disponivel = True
+        except (OSError, error):
+            mixer.quit()
+
+    @staticmethod
+    def carregar(mixer, faixa: str):
+        return mixer.Sound(str(SONS / f"{faixa}.ogg"))
+
+    def mudar_local(self, local: str) -> None:
+        if not self.disponivel or self.local == local:
+            return
+        self.local = local
+        if local == "Taverna" and not self.mudo:
+            self.prazo_saida = None
+            self.ambiente.stop()
+            self.ambiente.set_volume(0.22)
+            self.ambiente.play(self.faixa_taverna, loops=-1, fade_ms=500)
+        else:
+            self.ambiente.fadeout(500)
+            self.bardo.fadeout(350)
+            self.prazo_saida = monotonic() + 0.5
+
+    def tocar(self, evento: str) -> None:
+        if not self.disponivel or self.mudo:
+            return
+        if evento == "bardo" and self.local == "Taverna":
+            self.ambiente.set_volume(0.10)
+            self.bardo.set_volume(0.42)
+            self.bardo.play(self.sorteio.choice(self.repertorio))
+        elif evento in self.efeitos:
+            self.efeitos[evento].play()
+
+    def atualizar(self) -> None:
+        if not self.disponivel:
+            return
+        if self.prazo_saida is not None and monotonic() >= self.prazo_saida:
+            self.ambiente.stop()
+            self.bardo.stop()
+            self.prazo_saida = None
+        if self.local == "Taverna" and not self.bardo.get_busy():
+            self.ambiente.set_volume(0.22)
+
+    def alternar_mudo(self) -> None:
+        if not self.disponivel:
+            return
+        self.mudo = not self.mudo
+        if self.mudo:
+            self.mixer.stop()
+        else:
+            local = self.local
+            self.local = ""
+            self.mudar_local(local)
+
+    def fechar(self) -> None:
+        if self.disponivel:
+            self.mixer.quit()

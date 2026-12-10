@@ -1,0 +1,334 @@
+"""Interface de texto do RPG, com mouse e entrada numerada."""
+
+import tkinter as tk
+from functools import partial
+from tkinter import messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+from audio import Audio
+from itens import distribuir_pilhas
+from jogo import Jogo
+from salvamento import SLOTS, Salvamento
+
+
+class Janela:
+    """Exibe o estado e encaminha ações ao jogo."""
+
+    def __init__(self, raiz: tk.Tk, jogo: Jogo, saves: Salvamento | None = None) -> None:
+        self.raiz = raiz
+        self.jogo = jogo
+        self.mensagens = 0
+        self.saves = saves or Salvamento()
+        self.audio = Audio()
+        self.detalhes: tk.Toplevel | None = None
+        raiz.title("RPG de texto")
+        raiz.geometry("1180x720")
+        raiz.minsize(860, 550)
+        raiz.protocol("WM_DELETE_WINDOW", self.fechar)
+
+        base = ttk.Frame(raiz, padding=12)
+        base.pack(fill="both", expand=True)
+        base.columnconfigure(0, weight=5, minsize=310)
+        base.columnconfigure(1, weight=2, minsize=185)
+        base.columnconfigure(2, weight=2, minsize=235)
+        base.rowconfigure(0, weight=1)
+
+        terminal = ttk.LabelFrame(base, text="Terminal", padding=8)
+        terminal.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        meio = ttk.Frame(base)
+        meio.grid(row=0, column=1, sticky="nsew", padx=(0, 10))
+        painel = ttk.Frame(base)
+        painel.grid(row=0, column=2, sticky="nsew")
+
+        self.montar_terminal(terminal)
+        self.montar_navegacao(meio)
+        self.montar_personagem(painel)
+        self.atualizar()
+        self.entrada.focus_set()
+        self.monitorar_audio()
+
+    def montar_terminal(self, terminal: ttk.LabelFrame) -> None:
+        self.historico = ScrolledText(
+            terminal, wrap="word", height=10, width=30, state="disabled",
+            font="TkFixedFont", bg="#172120", fg="#e9f2ed",
+            padx=12, pady=10, relief="flat",
+        )
+        self.historico.pack(fill="both", expand=True)
+        for tag, cor in {
+            "local": "#a7d4ff", "ganho": "#a6e4aa", "dano": "#ff9a83",
+            "aviso": "#f5d38c",
+        }.items():
+            self.historico.tag_configure(tag, foreground=cor)
+        quadro_acoes = ttk.Frame(terminal)
+        quadro_acoes.pack(fill="x", pady=(8, 4))
+        self.rolagem_acoes = tk.Canvas(quadro_acoes, height=150, highlightthickness=0)
+        barra = ttk.Scrollbar(
+            quadro_acoes, orient="vertical", command=self.rolagem_acoes.yview
+        )
+        self.rolagem_acoes.config(yscrollcommand=barra.set)
+        barra.pack(side="right", fill="y")
+        self.rolagem_acoes.pack(side="left", fill="x", expand=True)
+        self.acoes = ttk.Frame(self.rolagem_acoes)
+        janela_acoes = self.rolagem_acoes.create_window(
+            (0, 0), window=self.acoes, anchor="nw"
+        )
+        self.rolagem_acoes.bind(
+            "<Configure>",
+            lambda evento: self.rolagem_acoes.itemconfig(janela_acoes, width=evento.width),
+        )
+        self.acoes.bind("<Configure>", self.ajustar_rolagem)
+        ttk.Label(terminal, text="Clique ou digite o número e pressione Enter").pack(
+            anchor="w"
+        )
+        self.entrada = ttk.Entry(terminal)
+        self.entrada.pack(fill="x")
+        self.entrada.bind("<Return>", self.enviar)
+        self.aviso = ttk.Label(terminal)
+        self.aviso.pack(anchor="w")
+
+    def montar_navegacao(self, painel: ttk.Frame) -> None:
+        inimigo = ttk.LabelFrame(painel, text="Inimigo", padding=10)
+        inimigo.pack(fill="x")
+        self.inimigo = ttk.Label(inimigo, justify="left", wraplength=165)
+        self.inimigo.pack(anchor="w")
+        navegacao = ttk.LabelFrame(painel, text="Menu de navegação", padding=10)
+        navegacao.pack(fill="x", pady=(12, 0))
+        self.destinos = {}
+        for nome in self.jogo.mundo.destinos:
+            botao = ttk.Button(navegacao, text=nome, command=partial(self.viajar, nome))
+            botao.pack(fill="x", pady=3)
+            self.destinos[nome] = botao
+        self.botao_salvar = ttk.Button(painel, text="Salvar jogo", command=self.abrir_salvar)
+        self.botao_salvar.pack(fill="x", pady=(12, 4))
+        self.botao_som = ttk.Button(painel, text="Silenciar áudio", command=self.alternar_audio)
+        self.botao_som.pack(fill="x")
+        if not self.audio.disponivel:
+            self.botao_som.config(text="Áudio indisponível", state="disabled")
+
+    def montar_personagem(self, painel: ttk.Frame) -> None:
+        ficha = ttk.LabelFrame(painel, text="Personagem", padding=10)
+        ficha.pack(fill="x")
+        self.ficha = ttk.Label(ficha, justify="left", wraplength=215)
+        self.ficha.pack(anchor="w")
+        ttk.Button(ficha, text="Características", command=self.abrir_detalhes).pack(
+            fill="x", pady=(8, 0)
+        )
+
+        mochila = ttk.LabelFrame(painel, text="Mochila", padding=8)
+        mochila.pack(fill="both", expand=True, pady=(12, 0))
+        self.carga = ttk.Label(mochila)
+        self.carga.pack(anchor="w")
+        self.itens = ScrolledText(mochila, height=5, width=18, state="disabled")
+        self.itens.pack(fill="both", expand=True)
+        saque = ttk.LabelFrame(painel, text="Saque provisório", padding=8)
+        saque.pack(fill="both", expand=True, pady=(12, 0))
+        self.saque = ScrolledText(saque, height=4, width=18, state="disabled")
+        self.saque.pack(fill="both", expand=True)
+
+    def ajustar_rolagem(self, _evento: tk.Event) -> None:
+        self.rolagem_acoes.config(scrollregion=self.rolagem_acoes.bbox("all"))
+
+    def enviar(self, _evento: tk.Event) -> None:
+        self.escolher(self.entrada.get().strip())
+
+    def escolher(self, numero: str) -> None:
+        self.entrada.delete(0, "end")
+        aceitou = self.jogo.escolher(numero)
+        self.aviso.config(text="" if aceitou else "Escolha uma opção disponível.")
+        self.atualizar()
+        self.entrada.focus_set()
+
+    def viajar(self, nome: str) -> None:
+        self.jogo.mundo.viajar(nome)
+        self.aviso.config(text="")
+        self.atualizar()
+        self.entrada.focus_set()
+
+    @staticmethod
+    def preencher(campo: ScrolledText, texto: str, acrescentar: bool = False) -> None:
+        campo.config(state="normal")
+        if not acrescentar:
+            campo.delete("1.0", "end")
+        campo.insert("end", texto)
+        if acrescentar:
+            campo.see("end")
+        campo.config(state="disabled")
+
+    def atualizar(self) -> None:
+        novas = self.jogo.historico[self.mensagens:]
+        if novas:
+            self.historico.config(state="normal")
+            for indice, mensagem in enumerate(novas, self.mensagens):
+                self.historico.insert("end", mensagem + "\n\n", self.jogo.cores[indice])
+            self.historico.see("end")
+            self.historico.config(state="disabled")
+            self.mensagens = len(self.jogo.historico)
+
+        for botao in self.acoes.winfo_children():
+            botao.destroy()
+        for numero, opcao in enumerate(self.jogo.opcoes, 1):
+            estado = "normal" if opcao.habilitada else "disabled"
+            ttk.Button(
+                self.acoes, text=f"{numero}. {opcao.texto}", state=estado,
+                command=partial(self.escolher, str(numero)),
+            ).pack(fill="x")
+        self.rolagem_acoes.yview_moveto(0)
+
+        estado = "normal" if self.jogo.mundo.pode_navegar else "disabled"
+        for botao in self.destinos.values():
+            botao.config(state=estado)
+
+        self.botao_salvar.config(state="normal" if self.jogo.pode_salvar else "disabled")
+        self.audio.mudar_local(self.jogo.local)
+        for evento in self.jogo.sons:
+            self.audio.tocar(evento)
+        self.jogo.sons.clear()
+        self.atualizar_inimigo()
+        self.atualizar_personagem()
+
+    def atualizar_inimigo(self) -> None:
+        combate = self.jogo.combate
+        if not combate:
+            self.inimigo.config(text="Sem combate ativo")
+            return
+
+        alvo = combate.inimigo
+        arma = alvo.tipo_ataque
+        armadura = alvo.tipo_protecao
+        texto = (
+            f"{alvo.nome}\nNível {alvo.nivel}\nVida {alvo.vida}/{alvo.vida_maxima}\n"
+            f"Estamina {alvo.estamina}\nAtaque: {arma}\nProteção: {armadura}"
+        )
+        self.inimigo.config(text=texto)
+
+    def atualizar_personagem(self) -> None:
+        p = self.jogo.personagem
+        expedicao = self.jogo.mundo.expedicao
+        pilhas = distribuir_pilhas(p.mochila, expedicao.saques if expedicao else None)
+        self.ficha.config(text="\n".join(self.jogo.ficha()))
+        self.carga.config(text=f"{len(pilhas)}/{p.capacidade} espaços")
+        linhas = [
+            f"{pilha.nome} ×{pilha.total}/{pilha.limite}"
+            + (f" · {pilha.provisoria} provis." if pilha.provisoria else "")
+            for pilha in pilhas
+        ]
+        self.preencher(self.itens, "\n".join(linhas) or "Vazia")
+        provisoria = "—"
+        if expedicao:
+            provisoria = (
+                f"Etapa {expedicao.etapa + 1}/3 · {expedicao.xp} XP\n"
+                + self.listar_itens(expedicao.saques)
+            )
+        self.preencher(self.saque, provisoria)
+        if self.detalhes is not None:
+            self.atualizar_detalhes()
+
+    @staticmethod
+    def listar_itens(itens: dict[str, int]) -> str:
+        return "\n".join(
+            f"{nome} ×{n}" for nome, n in itens.items() if n > 0
+        ) or "Vazia"
+
+    def abrir_salvar(self) -> None:
+        if not self.jogo.pode_salvar:
+            return
+        janela = tk.Toplevel(self.raiz)
+        janela.title("Salvar jogo")
+        janela.transient(self.raiz)
+        janela.grab_set()
+        for slot in SLOTS:
+            ttk.Button(
+                janela, text=f"Slot {slot} · {self.saves.resumo(slot)}",
+                command=partial(self.salvar_slot, janela, slot),
+            ).pack(fill="x", padx=12, pady=6)
+        ttk.Button(janela, text="Cancelar", command=janela.destroy).pack(pady=6)
+
+    def salvar_slot(self, janela: tk.Toplevel, slot: int) -> None:
+        if self.saves.caminho(slot).exists() and not messagebox.askyesno(
+            "Sobrescrever", f"Sobrescrever o Slot {slot}?", parent=janela
+        ):
+            return
+        try:
+            self.saves.salvar(slot, self.jogo)
+        except (OSError, ValueError, TypeError) as erro:
+            messagebox.showerror("Falha ao salvar", str(erro), parent=janela)
+            return
+        janela.destroy()
+        self.jogo.narrar(f"Partida salva no Slot {slot}.", "ganho")
+        self.jogo.som("save")
+        self.atualizar()
+
+    def alternar_audio(self) -> None:
+        self.audio.alternar_mudo()
+        rotulo = "Ativar áudio" if self.audio.mudo else "Silenciar áudio"
+        self.botao_som.config(text=rotulo)
+
+    def monitorar_audio(self) -> None:
+        self.audio.atualizar()
+        self.raiz.after(250, self.monitorar_audio)
+
+    def fechar(self) -> None:
+        self.audio.fechar()
+        self.raiz.destroy()
+
+    def abrir_detalhes(self) -> None:
+        if self.detalhes is not None:
+            self.detalhes.lift()
+            return
+        self.detalhes = tk.Toplevel(self.raiz)
+        self.detalhes.title("Características")
+        self.detalhes.protocol("WM_DELETE_WINDOW", self.fechar_detalhes)
+        self.texto_detalhes = ttk.Label(self.detalhes, padding=16, justify="left")
+        self.texto_detalhes.pack(fill="both", expand=True)
+        self.atualizar_detalhes()
+
+    def fechar_detalhes(self) -> None:
+        if self.detalhes is not None:
+            self.detalhes.destroy()
+            self.detalhes = None
+
+    def atualizar_detalhes(self) -> None:
+        p = self.jogo.personagem
+        linhas = self.jogo.ficha()
+        if p.adulto:
+            linhas.extend([
+                f"Maior nível: {p.maior_nivel} · XP total: {p.xp}",
+                f"Pontos de atributo: {p.pontos}",
+                "Habilidades e magias: " + (", ".join(sorted(p.habilidades)) or "—"),
+                "Bênçãos: —",
+                "Troféus: " + (", ".join(sorted(p.trofeus | p.guardados)) or "—"),
+            ])
+        self.texto_detalhes.config(text="\n".join(linhas))
+
+
+def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
+    """Exibe os saves antes de iniciar uma campanha."""
+    raiz.title("RPG de texto")
+    raiz.geometry("650x340")
+    painel = ttk.Frame(raiz, padding=25)
+    painel.pack(fill="both", expand=True)
+    ttk.Label(painel, text="RPG de texto", font=("TkDefaultFont", 20)).pack(pady=15)
+
+    def iniciar(slot: int | None = None) -> None:
+        try:
+            jogo = saves.carregar(slot) if slot is not None else Jogo()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as erro:
+            messagebox.showerror("Falha ao carregar", str(erro), parent=raiz)
+            return
+        painel.destroy()
+        Janela(raiz, jogo, saves)
+
+    ttk.Button(painel, text="Novo jogo", command=iniciar).pack(fill="x", pady=6)
+    for slot in SLOTS:
+        resumo = saves.resumo(slot)
+        estado = "disabled" if resumo == "Vazio" or resumo.startswith("Save inválido") else "normal"
+        ttk.Button(
+            painel, text=f"Carregar Slot {slot} · {resumo}",
+            command=partial(iniciar, slot), state=estado,
+        ).pack(fill="x", pady=6)
+
+
+if __name__ == "__main__":
+    raiz = tk.Tk()
+    abrir_menu_inicial(raiz, Salvamento())
+    raiz.mainloop()

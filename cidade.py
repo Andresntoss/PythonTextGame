@@ -1,0 +1,223 @@
+"""Serviços urbanos, comércio e contratos da Guilda."""
+
+from functools import partial
+from typing import TYPE_CHECKING
+
+from balanceamento import (
+    BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
+)
+from conteudo import Contrato
+from guilda import chave_contrato, ofertas
+from itens import ITENS
+from personagem import Personagem
+
+if TYPE_CHECKING:
+    from jogo import Jogo
+
+
+class Cidade:
+    """Controla transações e o ciclo de entrega dos contratos."""
+
+    def __init__(self, jogo: "Jogo") -> None:
+        self.jogo = jogo
+        self.contrato: Contrato | None = None
+        self.contrato_pronto = False
+        self.ciclo_aceite = 0
+        self.ultima_semana_bardo = -1
+        self.entregues: set[str] = set()
+
+    @property
+    def p(self) -> Personagem:
+        return self.jogo.personagem
+
+    def abrir(self) -> None:
+        self.jogo.local = "Cidade"
+        self.jogo.narrar("Cidade")
+        self.jogo.menu(("Mercado", self.mercado), ("Armeiro", self.armeiro),
+                       ("Banco", self.banco), ("Taverna da Guilda", self.taverna))
+
+    def mercado(self) -> None:
+        self.jogo.menu(
+            ("Comprar itens", partial(self.loja, False, False)),
+            ("Vender itens", partial(self.loja, False, True)),
+            (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro + 10 Fibras", self.bolsa,
+             self.p.capacidade == 4 and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
+            ("Produzir mochila reforçada", self.receita, self.p.capacidade == 8),
+            ("Voltar", self.abrir),
+        )
+
+    def armeiro(self) -> None:
+        self.jogo.menu(
+            ("Comprar equipamento", partial(self.loja, True, False)),
+            ("Vender equipamento", partial(self.loja, True, True)),
+            ("Equipar item da mochila", self.equipar), ("Voltar", self.abrir),
+        )
+
+    def loja(self, equipamento: bool, vendendo: bool) -> None:
+        voltar = self.armeiro if equipamento else self.mercado
+        opcoes = []
+        for nome, item in ITENS.items():
+            if (item.categoria in ("arma", "armadura")) != equipamento:
+                continue
+            if vendendo and self.p.mochila[nome] > 0:
+                valor = max(1, item.preco // 2)
+            elif not vendendo and (equipamento or item.categoria == "consumível"):
+                valor = item.preco
+            else:
+                continue
+            verbo = "Vender" if vendendo else "Comprar"
+            opcoes.append((f"{verbo} {nome} · {valor} ouro",
+                           partial(self.negociar, nome, valor, equipamento, vendendo)))
+        self.jogo.menu(*opcoes, ("Voltar", voltar))
+
+    def negociar(self, nome: str, valor: int, equipamento: bool, venda: bool) -> None:
+        if venda:
+            self.p.mochila[nome] -= 1
+            self.p.ouro += valor
+            self.jogo.som("venda")
+            self.jogo.narrar(f"Você vende {nome} por {valor} ouro.")
+        elif self.p.ouro >= valor and self.p.pode_carregar(nome):
+            self.p.ouro -= valor
+            self.p.mochila[nome] += 1
+            self.jogo.narrar(f"Você compra {nome}.")
+        else:
+            self.jogo.narrar("Falta ouro ou espaço na mochila.")
+        self.loja(equipamento, venda)
+
+    def equipar(self) -> None:
+        opcoes = [
+            (nome, partial(self.trocar_equipamento, nome))
+            for nome, quantidade in self.p.mochila.items()
+            if quantidade and ITENS[nome].categoria in ("arma", "armadura")
+        ]
+        self.jogo.menu(*opcoes, ("Voltar", self.armeiro))
+
+    def trocar_equipamento(self, nome: str) -> None:
+        if self.p.equipar(nome):
+            self.jogo.narrar(f"Você equipa {nome}.")
+        else:
+            self.jogo.narrar("O equipamento anterior não cabe na mochila.")
+        self.equipar()
+
+    def pode_fabricar(self, ouro: int, receita: dict[str, int]) -> bool:
+        return self.p.ouro >= ouro and all(
+            self.p.mochila[nome] >= n for nome, n in receita.items()
+        )
+
+    def fabricar(self, nome: str, capacidade: int, ouro: int,
+                 receita: dict[str, int]) -> None:
+        if self.pode_fabricar(ouro, receita):
+            self.p.ouro -= ouro
+            self.p.mochila.subtract(receita)
+            self.p.capacidade = capacidade
+            self.jogo.som("craft")
+            self.jogo.narrar(f"{nome}. Capacidade: {capacidade} espaços.", "ganho")
+        self.mercado()
+
+    def bolsa(self) -> None:
+        if self.p.capacidade == 4:
+            self.fabricar("Bolsa de viagem comprada", 8, BOLSA_PRECO, RECEITA_BOLSA)
+
+    def receita(self) -> None:
+        materiais = ", ".join(f"{nome} ×{n}" for nome, n in RECEITA_MOCHILA.items())
+        self.jogo.narrar(f"Mochila reforçada: {REFORCADA_PRECO} ouro, {materiais}.")
+        habilitada = self.p.capacidade == 8 and self.pode_fabricar(
+            REFORCADA_PRECO, RECEITA_MOCHILA
+        )
+        self.jogo.menu(("Produzir", self.produzir_mochila, habilitada),
+                       ("Voltar", self.mercado))
+
+    def produzir_mochila(self) -> None:
+        if self.p.capacidade == 8:
+            self.fabricar(
+                "Mochila reforçada produzida", 12, REFORCADA_PRECO, RECEITA_MOCHILA
+            )
+
+    def banco(self) -> None:
+        opcoes = [
+            (f"Depositar {n} ouro", partial(self.transferir, n, True))
+            for n in sorted({1, 10, self.p.ouro}) if 0 < n <= self.p.ouro
+        ]
+        opcoes.extend(
+            (f"Sacar {n} ouro", partial(self.transferir, n, False))
+            for n in sorted({1, 10, self.p.banco}) if 0 < n <= self.p.banco
+        )
+        self.jogo.menu(*opcoes, ("Voltar", self.abrir))
+
+    def transferir(self, valor: int, deposito: bool) -> None:
+        saldo = valor if deposito else -valor
+        self.p.ouro -= saldo
+        self.p.banco += saldo
+        self.jogo.narrar(f"Transferência concluída. Banco: {self.p.banco} ouro.")
+        self.banco()
+
+    def taverna(self) -> None:
+        self.jogo.local = "Taverna"
+        self.jogo.narrar(
+            "A intendente fecha o livro. «O quadro de contratos muda no início de cada mês.»"
+        )
+        self.jogo.narrar(self.jogo.mundo.calendario.data, "local")
+        if self.contrato:
+            status = "pronto para entregar" if self.contrato_pronto else "em andamento"
+            self.jogo.narrar(f"{self.contrato.nome} · {status}.")
+            opcoes = [
+                ("Entregar contrato", self.entregar, self.contrato_pronto),
+                ("Abandonar contrato", self.abandonar),
+            ]
+        else:
+            opcoes = [
+                (f"{contrato.nome} · {regiao} · {contrato.ouro} ouro",
+                 partial(self.aceitar, contrato))
+                for regiao, contrato in ofertas(
+                    self.jogo.mundo.calendario.ciclo, self.entregues
+                )
+            ]
+        semana = self.jogo.mundo.calendario.semanas
+        disponivel = self.p.ouro >= PRECO_BARDO and semana != self.ultima_semana_bardo
+        rotulo = (
+            "O bardo já tocou nesta semana" if semana == self.ultima_semana_bardo
+            else f"Pagar {PRECO_BARDO} ouro ao bardo"
+        )
+        self.jogo.menu(*opcoes, (rotulo, self.bardo, disponivel), ("Voltar", self.abrir))
+
+    def bardo(self) -> None:
+        semana = self.jogo.mundo.calendario.semanas
+        if semana == self.ultima_semana_bardo or self.p.ouro < PRECO_BARDO:
+            return
+        self.p.ouro -= PRECO_BARDO
+        self.ultima_semana_bardo = semana
+        self.jogo.som("bardo")
+        self.jogo.narrar("O bardo conta a moeda, pisca e toca para a mesa toda.")
+        self.taverna()
+
+    def aceitar(self, contrato: Contrato) -> None:
+        self.contrato = contrato
+        self.ciclo_aceite = self.jogo.mundo.calendario.ciclo
+        self.jogo.narrar(f"Contrato aceito: {contrato.nome}.")
+        self.taverna()
+
+    def abandonar(self) -> None:
+        self.contrato = None
+        self.contrato_pronto = False
+        self.taverna()
+
+    def entregar(self) -> None:
+        contrato = self.contrato
+        if contrato is None or not self.contrato_pronto:
+            return
+        chave = chave_contrato(contrato, self.ciclo_aceite)
+        if chave in self.entregues:
+            return
+        if contrato.recompensa and not self.p.pode_carregar(contrato.recompensa):
+            self.jogo.narrar("Libere espaço para receber o item do contrato.")
+            return
+        self.entregues.add(chave)
+        self.p.ouro += contrato.ouro
+        self.p.ganhar_xp(contrato.xp)
+        if contrato.recompensa:
+            self.p.mochila[contrato.recompensa] += 1
+        self.jogo.narrar(
+            f"Contrato entregue: +{contrato.ouro} ouro e +{contrato.xp} XP."
+        )
+        self.abandonar()
+

@@ -1,0 +1,83 @@
+"""Catálogo de itens e regras de ocupação da mochila."""
+
+from collections import Counter
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Item:
+    categoria: str
+    preco: int
+    pilha: int = 1
+    dano: str = "—"
+    armadura: str = "Sem armadura"
+    golpe: str = ""
+    bonus: int = 0
+    magico: bool = False
+
+
+ITENS = {
+    "Tocha": Item("arma", 4, dano="Contundente"),
+    "Espada simples": Item(
+        "arma", 20, dano="Cortante", golpe="Ataque fraco", bonus=10
+    ),
+    "Machado": Item(
+        "arma", 24, dano="Cortante", golpe="Ataque forte", bonus=20
+    ),
+    "Lança": Item("arma", 18, dano="Perfurante", golpe="Investida", bonus=15),
+    "Maça": Item("arma", 22, dano="Contundente", golpe="Ataque forte", bonus=20),
+    "Gibão acolchoado": Item("armadura", 16, armadura="Pano"),
+    "Colete de couro": Item("armadura", 20, armadura="Couro"),
+    "Peitoral de placa": Item("armadura", 30, armadura="Placa"),
+    "Jaqueta comum": Item("roupa", 4),
+    "Corda": Item("consumível", 6, pilha=5),
+    "Bandagem": Item("consumível", 12, pilha=5),
+    "Fibra": Item("vendável", 2, pilha=5),
+    "Erva simples": Item("vendável", 2, pilha=5),
+    "Pedra lisa": Item("vendável", 2, pilha=5),
+    "Erva rara": Item("vendável", 8, pilha=5),
+    "Pelagem": Item("vendável", 10, pilha=5),
+    "Minério": Item("vendável", 10, pilha=5),
+    "Cristal bruto": Item("vendável", 12, pilha=5),
+    "Seda lunar": Item("material", 14, pilha=5),
+    "Fragmento arcano": Item("material", 14, pilha=5, magico=True),
+}
+
+TABELAS_FORRAGEIO = {
+    "Floresta": ("Erva simples", "Fibra"),
+    "Montanha": ("Pedra lisa", "Fibra"),
+    "Caverna": ("Pedra lisa", "Erva simples"),
+}
+
+
+def espacos_ocupados(itens: Counter[str]) -> int:
+    return sum(
+        (quantidade + ITENS[nome].pilha - 1) // ITENS[nome].pilha
+        for nome, quantidade in itens.items()
+        if quantidade > 0
+    )
+
+MATERIAIS_RAROS = ("Seda lunar", "Fragmento arcano")
+
+
+@dataclass(frozen=True)
+class Pilha:
+    nome: str
+    total: int
+    limite: int
+    provisoria: int
+
+
+def distribuir_pilhas(
+    mochila: Counter[str], saque: Counter[str] | None = None
+) -> list[Pilha]:
+    """Representa os espaços compartilhados, com o saque no fim de cada item."""
+    saque = saque or Counter()
+    pilhas = []
+    for nome, total in (mochila + saque).items():
+        limite = ITENS[nome].pilha
+        for inicio in range(0, total, limite):
+            fim = min(inicio + limite, total)
+            provisoria = max(0, fim - max(inicio, mochila[nome]))
+            pilhas.append(Pilha(nome, fim - inicio, limite, provisoria))
+    return pilhas
