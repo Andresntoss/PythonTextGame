@@ -125,9 +125,9 @@ class Expedicao:
         origem[nome] -= 1
         return True
 
-        def pode_curar(self, item: str = "Bandagem") -> bool:    
+    def pode_curar(self, item: str = "Bandagem") -> bool:    
             p = self.jogo.personagem
-        return (
+            return (
             0 < p.vida < p.vida_maxima
             and not p.caido
             and self.bandagens_usadas < LIMITE_BANDAGENS
