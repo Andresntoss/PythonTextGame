@@ -53,6 +53,7 @@ class Mundo:
         return (
             self.liberado and self.expedicao is None
             and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
+            and self.jogo.prova_pendente is None
         )
 
     def viajar(self, destino: str) -> None:

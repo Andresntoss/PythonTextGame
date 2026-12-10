@@ -6,12 +6,13 @@ from typing import TYPE_CHECKING
 
 from balanceamento import (
     CHANCE_SAQUE, CURA_BANDAGEM, DANO_DESVIO_EVENTO, DANO_FALHA_EVENTO,
-    LIMITE_BANDAGENS,
+    LIMITE_BANDAGENS, CURA_POCAO,
     alvo_prova, chance_prova, minimo_prova, xp_encontro,
 )
 from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
 from consumiveis import PocoesMana
 from inimigos import adversario_regional
+from rolagens import Prova
 
 if TYPE_CHECKING:
     from mundo import Mundo
@@ -74,7 +75,7 @@ class Expedicao:
         evento = self.evento
         if evento.inimigo:
             self.jogo.menu(("Enfrentar", self.combater),
-                           ("Fugir", self.confirmar_fuga), self.opcao_bandagem(),
+                           ("Fugir", self.confirmar_fuga), self.opcao_bandagem(), self.opcao_bandagem(item="Poção de cura"),
                            self.jogo.opcao_pocao(self.menu_evento))
             return
 
@@ -104,7 +105,7 @@ class Expedicao:
                               self.usar_corda, self.tem_item("Corda")))
             if self.ajudou_coletor:
                 opcoes.insert(0, ("Seguir o atalho do coletor", self.concluir_etapa))
-        self.jogo.menu(*opcoes, ("Fugir", self.confirmar_fuga), self.opcao_bandagem(),
+        self.jogo.menu(*opcoes, ("Fugir", self.confirmar_fuga), self.opcao_bandagem(), self.opcao_bandagem(item="Poção de cura"),
                            self.jogo.opcao_pocao(self.menu_evento))
 
     def resolver_enigma(self, resposta: str) -> None:
@@ -124,32 +125,41 @@ class Expedicao:
         origem[nome] -= 1
         return True
 
-    def pode_curar(self) -> bool:
-        p = self.jogo.personagem
+        def pode_curar(self, item: str = "Bandagem") -> bool:    
+            p = self.jogo.personagem
         return (
-            0 < p.vida < p.vida_maxima and not p.caido
-            and self.bandagens_usadas < LIMITE_BANDAGENS and self.tem_item("Bandagem")
+            0 < p.vida < p.vida_maxima
+            and not p.caido
+            and self.bandagens_usadas < LIMITE_BANDAGENS
+            and self.tem_item(item)
         )
 
-    def opcao_bandagem(self, acao=None) -> tuple:
+    def opcao_bandagem(self, acao=None, item: str = "Bandagem") -> tuple:
+        cura = CURA_BANDAGEM if item == "Bandagem" else CURA_POCAO
         restantes = LIMITE_BANDAGENS - self.bandagens_usadas
+        detalhe = f"+{cura} PV · {restantes} usos de cura"
+        if acao:
+            detalhe += " · usa o turno"
+        rotulo = "Usar Bandagem" if item == "Bandagem" else f"Usar {item}"
         return (
-            "Usar Bandagem",
-            acao or self.curar_fora_combate,
-            self.pode_curar(),
-            f"+{CURA_BANDAGEM} PV · {restantes} usos" + (" · usa o turno" if acao else ""),
+            rotulo,
+            acao or partial(self.curar_fora_combate, item),
+            self.pode_curar(item),
+            detalhe,
         )
 
-    def curar(self) -> str:
-        if not self.pode_curar() or not self.consumir("Bandagem"):
+    def curar(self, item: str = "Bandagem") -> str:
+        if not self.pode_curar(item) or not self.consumir(item):
             return ""
-        self.bandagens_usadas += 1
-        ganho = self.jogo.personagem.curar(CURA_BANDAGEM)
-        self.jogo.som("cura")
-        return f"A bandagem recupera {ganho} de vida."
 
-    def curar_fora_combate(self) -> None:
-        mensagem = self.curar()
+        self.bandagens_usadas += 1
+        cura = CURA_BANDAGEM if item == "Bandagem" else CURA_POCAO
+        ganho = self.jogo.personagem.curar(cura)
+        self.jogo.som("cura")
+        return f"{item}: você recupera {ganho} de vida."
+
+    def curar_fora_combate(self, item: str = "Bandagem") -> None:
+        mensagem = self.curar(item)
         if mensagem:
             self.jogo.narrar(mensagem, "ganho")
             self.menu_evento()
@@ -182,15 +192,23 @@ class Expedicao:
         _, alvo = self.prova()
         if alvo is None:
             return
-        tirada = self.jogo.sorteio.randint(1, 20)
-        self.jogo.som("dado")
-        resultado = "Sucesso" if tirada >= alvo else "Falha"
-        self.jogo.narrar(f"d20: {tirada} · Alvo: {alvo} — {resultado}.", "local")
-        if tirada >= alvo:
-            self.jogo.narrar("Você supera o obstáculo sem se ferir.")
-            self.concluir_etapa()
-        else:
-            self.vencer_com_dano(DANO_FALHA_EVENTO, "Você atravessa, mas o terreno cobra seu preço.")
+        atributo = self.evento.atributo
+        valor = self.jogo.personagem.atributos[atributo]
+        self.jogo.solicitar_dado(
+            Prova(
+                ACOES_ATRIBUTO[atributo], atributo, valor, alvo,
+                self.passar_provacao, self.falhar_provacao,
+            )
+        )
+
+    def passar_provacao(self) -> None:
+        self.jogo.narrar("Você supera o obstáculo sem se ferir.")
+        self.concluir_etapa()
+
+    def falhar_provacao(self) -> None:
+        self.vencer_com_dano(
+            DANO_FALHA_EVENTO, "Você atravessa, mas o terreno cobra seu preço."
+        )
 
     def desviar(self) -> None:
         self.vencer_com_dano(DANO_DESVIO_EVENTO, "O desvio leva a um trecho áspero e você se machuca.")

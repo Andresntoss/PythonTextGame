@@ -1,0 +1,5 @@
+LICENCE
+
+Use these files in any project, commercial or not, edited or not. Credit is welcome, not required.
+Do not resell or redistribute the files themselves as an asset pack.
+The source scans and models are public domain (CC0); this licence covers this pack's restorations, renders and art.

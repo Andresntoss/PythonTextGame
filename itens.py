@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from balanceamento import PRECO_POCAO_MANA
+from balanceamento import PRECO_POCAO_MANA, PRECO_POCAO_CURA
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ ITENS = {
     "Jaqueta comum": Item("roupa", 4),
     "Corda": Item("consumível", 6, pilha=5),
     "Bandagem": Item("consumível", 12, pilha=5),
+    "Poção de cura": Item("consumível", PRECO_POCAO_CURA, pilha=5),
     "Poção de mana": Item("consumível", PRECO_POCAO_MANA, pilha=5),
     "Fibra": Item("vendável", 2, pilha=5),
     "Erva simples": Item("vendável", 2, pilha=5),

@@ -10,6 +10,7 @@ from capitulo_1 import CapituloUm
 from consumiveis import POCAO, PocoesMana, beber, pode_beber
 from magias import MAGIAS
 from combate import Combate
+from rolagens import Prova, ResultadoDado
 from mundo import Mundo
 from personagem import Combatente, Personagem
 from prologo import Prologo
@@ -38,6 +39,8 @@ class Jogo:
         self.musicas: set[str] = set()
         self.pocoes_encontro = PocoesMana()
         self.rodada = 0
+        self.prova_pendente: Prova | None = None
+        self.resultado_dado: ResultadoDado | None = None
         self.opcoes: list[Opcao] = []
         self.combate: Combate | None = None
         self.ao_vencer: Callable[[], None] | None = None
@@ -76,11 +79,36 @@ class Jogo:
         self.opcoes = [Opcao(*opcao) for opcao in opcoes]
 
     def escolher(self, numero: str) -> bool:
+        if self.prova_pendente is not None:
+            return False
         for indice, opcao in enumerate(self.opcoes, 1):
             if numero == str(indice) and opcao.habilitada:
                 opcao.executar()
                 return True
         return False
+
+    def solicitar_dado(self, prova: Prova) -> None:
+        if self.prova_pendente is None:
+            self.prova_pendente = prova
+            self.resultado_dado = None
+            self.narrar(f"Provação: {prova.acao}. Role o d20 no painel.", "aviso")
+
+    def cancelar_dado(self) -> None:
+        if self.prova_pendente is not None:
+            self.prova_pendente = None
+            self.narrar("Você reconsidera a abordagem.")
+
+    def rolar_dado(self) -> ResultadoDado | None:
+        prova = self.prova_pendente
+        if prova is None:
+            return None
+        self.prova_pendente = None
+        resultado = ResultadoDado(self.sorteio.randint(1, 20), prova.alvo)
+        self.resultado_dado = resultado
+        cor = "ganho" if resultado.passou else "dano"
+        self.narrar(f"d20: {resultado.valor} · Alvo: {resultado.alvo} — {resultado.texto}", cor)
+        (prova.sucesso if resultado.passou else prova.falha)()
+        return resultado
 
     def iniciar_combate(
         self, inimigo: Combatente, vencer: Callable[[], None],
@@ -106,11 +134,17 @@ class Jogo:
                 custo = ACOES_COMBATE[nome][0]
                 detalhe = f"{custo} EST" if habilitada else f"Faltam {custo - self.personagem.estamina} EST"
             opcoes.append((nome, partial(self.turno, nome), habilitada, detalhe))
-        _, saque = self.reserva_pocoes()
+            _, saque = self.reserva_pocoes()
         if self.personagem.mochila[POCAO] or (saque and saque[POCAO]):
             opcoes.append(self.opcao_pocao())
-        if self.mundo.expedicao:
-            opcoes.append(self.mundo.expedicao.opcao_bandagem(self.bandagem_combate))
+
+        expedicao = self.mundo.expedicao
+        if expedicao:
+            for item in ("Bandagem", "Poção de cura"):
+                opcoes.append(expedicao.opcao_bandagem(
+                    partial(self.bandagem_combate, item),
+                    item=item,
+                ))
         if self.ao_fugir:
             opcoes.append(("Fugir", self.confirmar_fuga))
         self.menu(*opcoes)
@@ -130,10 +164,10 @@ class Jogo:
         self.personagem.caido = False
         self.ao_vencer = self.ao_morrer = self.ao_fugir = None
 
-    def bandagem_combate(self) -> None:
+    def bandagem_combate(self, item: str = "Bandagem") -> None:
         expedicao = self.mundo.expedicao
-        if expedicao and expedicao.pode_curar():
-            self.turno("Bandagem", expedicao.curar)
+        if expedicao and expedicao.pode_curar(item):
+            self.turno(item, partial(expedicao.curar, item))
 
     def turno(self, nome: str, usar_item: Callable[[], str] | None = None) -> None:
         combate = self.combate

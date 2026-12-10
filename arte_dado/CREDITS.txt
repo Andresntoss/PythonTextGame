@@ -1,0 +1,12 @@
+CREDITS AND SOURCES
+
+Playing cards: a French transformation deck, late 19th century, Paris. Cooper Hewitt, Smithsonian Design Museum,
+accession 1955-78-14-1/52. Released by the museum under CC0 (public domain). The King of Hearts is "Prince Albert,
+King of Hearts" from the Jeu Impérial, Paris 1858 (Cooper Hewitt 1961-105-63-28, CC0), in place of the original card.
+Restored for this pack by mmorwynn: straightened, given one outline, torn corners filled, paper evened. The drawings
+themselves are untouched. The card backs are new.
+
+Chess pieces and board: "Chess Set" by Riley Queen, Poly Haven (polyhaven.com), CC0. Drawn here in an engraved style
+by mmorwynn's renderer; the board's wood is recoloured from the model's own texture.
+
+Dice, chips and coins: modelled and drawn by mmorwynn. Numbers set in Cinzel Decorative (SIL Open Font Licence).

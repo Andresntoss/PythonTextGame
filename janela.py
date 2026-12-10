@@ -6,6 +6,7 @@ from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from audio import Audio
+from dado_visual import PainelDado
 from itens import distribuir_pilhas
 from ficha_visual import Barra, Caracteristicas, mostrar_barras
 from jogo import Jogo
@@ -104,6 +105,8 @@ class Janela:
         self.botao_salvar.pack(fill="x", pady=(12, 4))
         self.botao_som = ttk.Button(painel, text="Silenciar áudio", command=self.alternar_audio)
         self.botao_som.pack(fill="x")
+        self.painel_dado = PainelDado(painel, self.jogo, self.atualizar, self.audio.tocar)
+        self.painel_dado.pack(side="bottom", fill="x", pady=(10, 0))
         if not self.audio.disponivel:
             self.botao_som.config(text="Áudio indisponível", state="disabled")
 
@@ -190,7 +193,7 @@ class Janela:
         for botao in self.acoes.winfo_children():
             botao.destroy()
         for numero, opcao in enumerate(self.jogo.opcoes, 1):
-            estado = "normal" if opcao.habilitada else "disabled"
+            estado = "normal" if opcao.habilitada and not self.jogo.prova_pendente else "disabled"
             linha = ttk.Frame(self.acoes)
             linha.pack(fill="x", pady=1)
             ttk.Button(
@@ -214,6 +217,7 @@ class Janela:
         self.jogo.sons.clear()
         self.atualizar_inimigo()
         self.atualizar_personagem()
+        self.painel_dado.atualizar()
 
     def atualizar_inimigo(self) -> None:
         combate = self.jogo.combate

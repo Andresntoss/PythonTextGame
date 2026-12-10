@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from balanceamento import alvo_prova, chance_prova
 from consumiveis import PocoesMana
 from inimigos import criar_inimigo
+from rolagens import Prova
 
 if TYPE_CHECKING:
     from jogo import Jogo
@@ -236,16 +237,10 @@ class CapituloUm:
         valor = self.jogo.personagem.atributos[atributo]
         alvo = alvo_prova(valor, minimo, 11 if self.informado else 14)
         detalhe = f"{chance_prova(alvo)}% · falha: combate" if alvo else f"Requer {atributo} {minimo}"
-        return (texto, partial(self.rolar, alvo, sucesso, falha), alvo is not None, detalhe)
-
-    def rolar(self, alvo: int | None, sucesso: Callable, falha: Callable) -> None:
         if alvo is None:
-            return
-        tirada = self.jogo.sorteio.randint(1, 20)
-        self.jogo.som("dado")
-        resultado = "Sucesso" if tirada >= alvo else "Alerta!"
-        self.jogo.narrar(f"d20: {tirada} · Alvo {alvo} — {resultado}", "local")
-        (sucesso if tirada >= alvo else falha)()
+            return texto, sucesso, False, detalhe
+        prova = Prova(texto, atributo, valor, alvo, sucesso, falha)
+        return texto, partial(self.jogo.solicitar_dado, prova), True, detalhe
 
     def lutar(self, nome, nivel, vida, forca, arma, armadura, vitoria, chefe=False) -> None:
         inimigo = criar_inimigo(nome, nivel, vida, forca, arma, armadura)

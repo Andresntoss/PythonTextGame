@@ -430,7 +430,14 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(exp.xp, 0)
         jogo.personagem.atributos[atributo] = 10
         exp.testar_atributo()
-        self.assertIn("dado", jogo.sons)
+        self.assertIsNotNone(jogo.prova_pendente)
+        self.assertEqual(exp.xp, 0)
+        self.assertFalse(jogo.escolher("1"))
+        jogo.cancelar_dado()
+        self.assertIsNone(jogo.rolar_dado())
+        exp.testar_atributo()
+        self.assertIsNotNone(jogo.rolar_dado())
+        self.assertIsNone(jogo.rolar_dado())
         self.assertGreater(exp.xp, 0)
 
     def test_capitulo_tres_marcos_e_cinco_etapas(self):
@@ -473,6 +480,7 @@ class TesteJogo(unittest.TestCase):
         self.escolher(jogo, "Usar a passagem")
         jogo.sorteio.randint = lambda a, b: 20
         self.escolher(jogo, "Esperar o clarão")
+        self.assertTrue(jogo.rolar_dado().passou)
         self.escolher(jogo, "Enfrentar o comandante")
         self.vencer(jogo)
         self.escolher(jogo, "Voltar à Guilda")
