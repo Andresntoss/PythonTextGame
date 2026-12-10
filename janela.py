@@ -7,6 +7,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from audio import Audio
 from itens import distribuir_pilhas
+from ficha_visual import Barra, Caracteristicas, mostrar_barras
 from jogo import Jogo
 from salvamento import SLOTS, Salvamento
 
@@ -20,7 +21,7 @@ class Janela:
         self.mensagens = 0
         self.saves = saves or Salvamento()
         self.audio = Audio()
-        self.detalhes: tk.Toplevel | None = None
+        self.detalhes: Caracteristicas | None = None
         raiz.title("RPG de texto")
         raiz.geometry("1180x720")
         raiz.minsize(860, 550)
@@ -56,7 +57,7 @@ class Janela:
         self.historico.pack(fill="both", expand=True)
         for tag, cor in {
             "local": "#a7d4ff", "ganho": "#a6e4aa", "dano": "#ff9a83",
-            "aviso": "#f5d38c",
+            "aviso": "#f5d38c", "poema": "#d6c7f1",
         }.items():
             self.historico.tag_configure(tag, foreground=cor)
         quadro_acoes = ttk.Frame(terminal)
@@ -91,6 +92,7 @@ class Janela:
         inimigo.pack(fill="x")
         self.inimigo = ttk.Label(inimigo, justify="left", wraplength=165)
         self.inimigo.pack(anchor="w")
+        self.vida_inimigo = Barra(inimigo, "Vida")
         navegacao = ttk.LabelFrame(painel, text="Menu de navegação", padding=10)
         navegacao.pack(fill="x", pady=(12, 0))
         self.destinos = {}
@@ -108,11 +110,28 @@ class Janela:
     def montar_personagem(self, painel: ttk.Frame) -> None:
         ficha = ttk.LabelFrame(painel, text="Personagem", padding=10)
         ficha.pack(fill="x")
-        self.ficha = ttk.Label(ficha, justify="left", wraplength=215)
-        self.ficha.pack(anchor="w")
-        ttk.Button(ficha, text="Características", command=self.abrir_detalhes).pack(
-            fill="x", pady=(8, 0)
-        )
+        self.titulo_ficha = ttk.Label(ficha, font=("TkDefaultFont", 10, "bold"))
+        self.titulo_ficha.pack(anchor="w")
+        self.status_ficha = ttk.Frame(ficha)
+        self.status_ficha.pack(fill="x")
+        self.barras = {}
+        for nome in ("XP", "Vida", "Estamina", "Mana", "Fúria"):
+            barra = Barra(self.status_ficha, nome, 4 if nome == "XP" else 6)
+            barra.pack(fill="x")
+            self.barras[nome] = barra
+        ttk.Separator(self.status_ficha).pack(fill="x", pady=4)
+        self.atributos_ficha = ttk.Label(self.status_ficha, justify="left")
+        self.atributos_ficha.pack(anchor="w")
+        ttk.Separator(self.status_ficha).pack(fill="x", pady=4)
+        self.equipamento_ficha = ttk.Label(self.status_ficha, justify="left", wraplength=210)
+        self.equipamento_ficha.pack(anchor="w")
+        self.recursos_ficha = ttk.Label(self.status_ficha, justify="left")
+        self.recursos_ficha.pack(anchor="w", pady=(5, 0))
+        self.botao_detalhes = ttk.Button(ficha, text="Características", command=self.abrir_detalhes)
+        self.botao_detalhes.pack(fill="x", pady=(8, 0))
+
+        self.botao_pocao = ttk.Button(ficha, text="Beber Poção de mana", command=self.pocao_segura)
+        self.botao_pocao.pack(fill="x")
 
         mochila = ttk.LabelFrame(painel, text="Mochila", padding=8)
         mochila.pack(fill="both", expand=True, pady=(12, 0))
@@ -124,6 +143,10 @@ class Janela:
         saque.pack(fill="both", expand=True, pady=(12, 0))
         self.saque = ScrolledText(saque, height=4, width=18, state="disabled")
         self.saque.pack(fill="both", expand=True)
+
+    def pocao_segura(self) -> None:
+        self.jogo.usar_pocao_segura()
+        self.atualizar()
 
     def ajustar_rolagem(self, _evento: tk.Event) -> None:
         self.rolagem_acoes.config(scrollregion=self.rolagem_acoes.bbox("all"))
@@ -168,10 +191,15 @@ class Janela:
             botao.destroy()
         for numero, opcao in enumerate(self.jogo.opcoes, 1):
             estado = "normal" if opcao.habilitada else "disabled"
+            linha = ttk.Frame(self.acoes)
+            linha.pack(fill="x", pady=1)
             ttk.Button(
-                self.acoes, text=f"{numero}. {opcao.texto}", state=estado,
+                linha, text=f"{numero}. {opcao.texto}", state=estado,
                 command=partial(self.escolher, str(numero)),
-            ).pack(fill="x")
+            ).pack(side="left", fill="x", expand=True)
+            if opcao.detalhe:
+                ttk.Label(linha, text=opcao.detalhe, wraplength=180,
+                          foreground="#435168").pack(side="right", padx=(6, 1))
         self.rolagem_acoes.yview_moveto(0)
 
         estado = "normal" if self.jogo.mundo.pode_navegar else "disabled"
@@ -180,6 +208,7 @@ class Janela:
 
         self.botao_salvar.config(state="normal" if self.jogo.pode_salvar else "disabled")
         self.audio.mudar_local(self.jogo.local)
+        self.audio.mudar_trilha(self.jogo.trilha)
         for evento in self.jogo.sons:
             self.audio.tocar(evento)
         self.jogo.sons.clear()
@@ -190,22 +219,36 @@ class Janela:
         combate = self.jogo.combate
         if not combate:
             self.inimigo.config(text="Sem combate ativo")
+            self.vida_inimigo.pack_forget()
             return
 
         alvo = combate.inimigo
         arma = alvo.tipo_ataque
         armadura = alvo.tipo_protecao
         texto = (
-            f"{alvo.nome}\nNível {alvo.nivel}\nVida {alvo.vida}/{alvo.vida_maxima}\n"
+            f"{alvo.nome} · Nível {alvo.nivel}\n"
             f"Estamina {alvo.estamina}\nAtaque: {arma}\nProteção: {armadura}"
         )
         self.inimigo.config(text=texto)
+        self.vida_inimigo.pack(fill="x", pady=(5, 0))
+        self.vida_inimigo.definir(alvo.vida, alvo.vida_maxima)
 
     def atualizar_personagem(self) -> None:
         p = self.jogo.personagem
         expedicao = self.jogo.mundo.expedicao
         pilhas = distribuir_pilhas(p.mochila, expedicao.saques if expedicao else None)
-        self.ficha.config(text="\n".join(self.jogo.ficha()))
+        self.titulo_ficha.config(text=f"Nível {p.nivel}" if p.adulto else "Origens em andamento")
+        if p.adulto:
+            if not self.status_ficha.winfo_manager():
+                self.status_ficha.pack(fill="x", before=self.botao_detalhes)
+            mostrar_barras(self.barras, p)
+            atributos = [f"{sigla} {valor}" for sigla, valor in p.atributos.items()]
+            self.atributos_ficha.config(text="   ".join(atributos[:3]) + "\n" + "   ".join(atributos[3:]))
+            self.equipamento_ficha.config(text=f"Arma · {p.arma or 'Desarmado'}\nArmadura · {p.armadura or 'Nenhuma'}")
+            self.recursos_ficha.config(text=f"Ouro {p.ouro} · Banco {p.banco}\n{self.jogo.mundo.calendario.data}")
+        else:
+            self.status_ficha.pack_forget()
+        self.botao_pocao.config(state="normal" if self.jogo.pode_usar_pocao_segura else "disabled")
         self.carga.config(text=f"{len(pilhas)}/{p.capacidade} espaços")
         linhas = [
             f"{pilha.nome} ×{pilha.total}/{pilha.limite}"
@@ -216,7 +259,7 @@ class Janela:
         provisoria = "—"
         if expedicao:
             provisoria = (
-                f"Etapa {expedicao.etapa + 1}/3 · {expedicao.xp} XP\n"
+                f"Etapa {expedicao.etapa + 1}/{len(expedicao.eventos)} · {expedicao.xp} XP\n"
                 + self.listar_itens(expedicao.saques)
             )
         self.preencher(self.saque, provisoria)
@@ -273,32 +316,18 @@ class Janela:
 
     def abrir_detalhes(self) -> None:
         if self.detalhes is not None:
-            self.detalhes.lift()
+            self.detalhes.janela.lift()
             return
-        self.detalhes = tk.Toplevel(self.raiz)
-        self.detalhes.title("Características")
-        self.detalhes.protocol("WM_DELETE_WINDOW", self.fechar_detalhes)
-        self.texto_detalhes = ttk.Label(self.detalhes, padding=16, justify="left")
-        self.texto_detalhes.pack(fill="both", expand=True)
-        self.atualizar_detalhes()
+        self.detalhes = Caracteristicas(self.raiz, self.jogo, self.fechar_detalhes)
 
     def fechar_detalhes(self) -> None:
         if self.detalhes is not None:
-            self.detalhes.destroy()
+            self.detalhes.janela.destroy()
             self.detalhes = None
 
     def atualizar_detalhes(self) -> None:
-        p = self.jogo.personagem
-        linhas = self.jogo.ficha()
-        if p.adulto:
-            linhas.extend([
-                f"Maior nível: {p.maior_nivel} · XP total: {p.xp}",
-                f"Pontos de atributo: {p.pontos}",
-                "Habilidades e magias: " + (", ".join(sorted(p.habilidades)) or "—"),
-                "Bênçãos: —",
-                "Troféus: " + (", ".join(sorted(p.trofeus | p.guardados)) or "—"),
-            ])
-        self.texto_detalhes.config(text="\n".join(linhas))
+        if self.detalhes is not None:
+            self.detalhes.atualizar()
 
 
 def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:

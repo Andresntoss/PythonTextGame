@@ -1,0 +1,277 @@
+"""O selo de latão, as coordenadas e o acampamento do lorde rival."""
+
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING
+
+from balanceamento import alvo_prova, chance_prova
+from consumiveis import PocoesMana
+from inimigos import criar_inimigo
+
+if TYPE_CHECKING:
+    from jogo import Jogo
+
+MARCOS = (
+    (10, "O selo de latão"),
+    (20, "Um contato na Cidade"),
+    (30, "O acampamento do lorde"),
+)
+PAGAMENTOS = ((250, 30), (650, 48), (1100, 72))
+
+
+class CapituloUm:
+    """Executa as cenas da história e guarda apenas os marcos permanentes."""
+
+    def __init__(self, jogo: "Jogo") -> None:
+        self.jogo = jogo
+        self.concluidos = 0
+        self.provas = False
+        self.ativo = False
+        self.pocoes = PocoesMana()
+        self.alerta = 0
+        self.informado = False
+        self.selo_lido = False
+        self.protecao = False
+
+    def opcoes_guilda(self) -> list[tuple]:
+        if self.provas:
+            return [("Apresentar as provas à Guilda", self.apresentar)]
+        if self.concluidos >= len(MARCOS):
+            return []
+        nivel, titulo = MARCOS[self.concluidos]
+        return [(
+            f"História · {titulo}", self.iniciar,
+            self.jogo.personagem.maior_nivel >= nivel, f"Lv {nivel}",
+        )]
+
+    def menu(self, *acoes: tuple) -> None:
+        self.jogo.menu(*acoes, self.jogo.opcao_pocao(),
+                       ("Abandonar investigação", self.confirmar_saida))
+
+    def confirmar_saida(self) -> None:
+        anteriores = self.jogo.opcoes.copy()
+        self.jogo.narrar("A próxima tentativa começará no início deste marco.", "aviso")
+        self.jogo.menu(
+            ("Confirmar abandono", self.sair),
+            ("Continuar investigação", partial(self.restaurar_menu, anteriores)),
+        )
+
+    def restaurar_menu(self, opcoes: list) -> None:
+        self.jogo.opcoes = opcoes
+
+    def iniciar(self) -> None:
+        if (
+            self.ativo or self.concluidos >= len(MARCOS) or self.provas
+            or self.jogo.personagem.maior_nivel < MARCOS[self.concluidos][0]
+        ):
+            return
+        self.ativo = True
+        self.pocoes = PocoesMana()
+        self.alerta = 0
+        self.informado = self.selo_lido = self.protecao = False
+        self.jogo.narrar(f"CAPÍTULO 1 · {MARCOS[self.concluidos][1]}", "local")
+        (self.cais, self.contato, self.acampamento)[self.concluidos]()
+
+    def cais(self) -> None:
+        self.jogo.narrar(
+            "A intendente abre um despacho apreendido. A mesma marca que você viu "
+            "na caverna aparece numa carga desviada para o velho entreposto."
+        )
+        self.menu(("Investigar os caixotes", self.caixotes),
+                  ("Conversar com o barqueiro", self.barqueiro),
+                  ("Avançar ao entreposto", self.entreposto))
+
+    def caixotes(self) -> None:
+        self.selo_lido = True
+        self.jogo.narrar("A cera parece nobre, mas o selo é de latão barato. Alguém está imitando outra casa.")
+        self.menu(("Conversar com o barqueiro", self.barqueiro),
+                  ("Avançar ao entreposto", self.entreposto))
+
+    def barqueiro(self) -> None:
+        self.informado = True
+        self.jogo.narrar("«Vá pela água. O sentinela da ponte olha só a estrada», diz o barqueiro.")
+        self.menu(("Seguir pela margem", self.patio))
+
+    def entreposto(self) -> None:
+        self.jogo.narrar("A ponte está vigiada. Um canal estreito passa sob a amurada.")
+        self.menu(self.prova("Passar pelo canal", "AGI", 4, self.patio, self.sentinela),
+                  ("Forçar a passagem", self.sentinela))
+
+    def sentinela(self) -> None:
+        self.lutar("Sentinela do entreposto", 8, 140, 2, "Maça", "Colete de couro", self.patio)
+
+    def patio(self) -> None:
+        if not self.selo_lido:
+            self.jogo.narrar("No pátio há caixotes com selos de latão imitando o brasão da rota.")
+        self.jogo.narrar("O capitão do entreposto arrasta uma arca de despachos para o braseiro.")
+        self.menu(("Enfrentar o chefe do entreposto", self.chefe))
+
+    def chefe(self) -> None:
+        self.lutar("Capitão do entreposto", 10, 230, 4, "Espada simples",
+                   "Peitoral de placa", self.despachos, chefe=True)
+
+    def despachos(self) -> None:
+        origem = self.jogo.personagem.origem
+        versao = {
+            "rica": "Você reconhece a letra de alguém da sua própria casa num despacho adulterado.",
+            "escravizada": "A ordem forjada põe o nome de um criado no lugar da assinatura de quem a comprou.",
+        }.get(origem, "Seu nome foi escrito à margem depois. Precisavam de alguém que ninguém defendesse.")
+        self.jogo.narrar(
+            versao + " Os papéis apontam para o lorde da província vizinha: "
+            "quebrar a rota e culpar a família que jurou protegê-la."
+        )
+        self.jogo.menu(("Levar os indícios à Guilda", self.concluir))
+
+    def contato(self) -> None:
+        self.jogo.narrar(
+            "Iara, a despachante, reconhece o selo. «Sei por onde chegam os homens "
+            "do lorde. Primeiro preciso que a quadrilha deixe meu depósito em paz.»"
+        )
+        self.menu(("Investigar o depósito", self.deposito),
+                  ("Conversar com a chefe dos bandidos", self.negociar),
+                  ("Enfrentar os bandidos", self.bandidos))
+
+    def deposito(self) -> None:
+        self.informado = True
+        self.jogo.narrar(
+            "As caixas roubadas ainda estão no depósito. A quadrilha foi paga para "
+            "deixar tudo ali e assustar quem viesse buscar."
+        )
+        self.menu(("Mostrar a ordem à chefe dos bandidos", self.negociar),
+                  ("Abrir uma saída pelos telhados", self.coordenadas))
+
+    def negociar(self) -> None:
+        if self.informado:
+            self.jogo.narrar("A chefe lê o despacho. Recolhe os seus e abandona o depósito.")
+            self.coordenadas()
+            return
+        self.jogo.narrar("«Mostre quem pagou pelo serviço e talvez eu escute», ela diz.")
+        self.menu(("Investigar o depósito", self.deposito),
+                  ("Enfrentar os bandidos", self.bandidos))
+
+    def bandidos(self) -> None:
+        self.lutar("Chefe dos bandidos", 20, 330, 8, "Machado",
+                   "Colete de couro", self.coordenadas)
+
+    def coordenadas(self) -> None:
+        self.jogo.narrar(
+            "Iara marca três pedras no mapa. Entre a pedreira e o leito seco, "
+            "uma corta-vento esconde o acampamento. O arquivo fica na tenda de comando."
+        )
+        self.jogo.menu(("Guardar as coordenadas", self.concluir))
+
+    def acampamento(self) -> None:
+        self.jogo.narrar(
+            "Você chega antes da troca da guarda. Há luz perto da entrada, "
+            "uma vala atrás das tendas e um cozinheiro sozinho perto da lenha."
+        )
+        self.menu(("Investigar as rondas", self.rondas),
+                  ("Conversar com o cozinheiro", self.cozinheiro),
+                  ("Avançar pela entrada", self.guarda_externo))
+
+    def rondas(self) -> None:
+        self.informado = True
+        self.jogo.narrar("A ronda some por alguns instantes quando passa atrás da tenda das carroças.")
+        self.aproximar()
+
+    def cozinheiro(self) -> None:
+        self.informado = True
+        self.protecao = True
+        self.jogo.narrar("O cozinheiro quer sair antes da próxima marcha. Ele revela uma abertura atrás dos sacos.")
+        self.aproximar()
+
+    def aproximar(self) -> None:
+        selo = ("Usar a passagem do cozinheiro", self.patrulhas, self.protecao)
+        self.menu(self.prova("Seguir pela vala", "AGI", 7, self.patrulhas, self.guarda_externo),
+                  selo, ("Forçar entrada", self.guarda_externo))
+
+    def guarda_externo(self) -> None:
+        self.alerta += 1
+        self.jogo.narrar("Uma sentinela ergue a lanterna e toca o sino.", "aviso")
+        self.lutar("Sentinela do acampamento", 26, 295, 9, "Lança",
+                   "Colete de couro", self.patrulhas)
+
+    def patrulhas(self) -> None:
+        self.jogo.narrar("Do outro lado da vala, uma patrulha se aproxima da tenda de comando.")
+        if self.alerta:
+            self.guarda_interno()
+            return
+        self.menu(self.prova("Esperar o clarão das tochas passar", "DES", 7,
+                             self.tenda, self.guarda_interno),
+                  ("Cortar caminho pela ronda", self.guarda_interno))
+
+    def guarda_interno(self) -> None:
+        self.alerta += 1
+        self.lutar("Guarda da tenda", 28, 325, 10, "Espada simples",
+                   "Gibão acolchoado", self.tenda)
+
+    def tenda(self) -> None:
+        self.jogo.narrar("A cera do último despacho ainda está morna. O comandante saca a maça.")
+        self.menu(("Enfrentar o comandante da guarda", self.comandante))
+
+    def comandante(self) -> None:
+        self.lutar("Comandante da guarda", 30, 465, 12, "Maça",
+                   "Peitoral de placa", self.recolher_provas, chefe=True)
+
+    def recolher_provas(self) -> None:
+        self.provas = True
+        self.jogo.narrar(
+            "Pagamentos, ordens de ataque e duas versões do mesmo despacho. "
+            "Só resta apresentar os documentos à Guilda.", "ganho"
+        )
+        self.jogo.menu(("Voltar à Guilda com as provas", self.sair))
+
+    def apresentar(self) -> None:
+        if not self.provas or self.concluidos != 2 or self.ativo:
+            return
+        self.provas = False
+        self.jogo.narrar(
+            "A intendente coteja os lacres. Seu nome é riscado da acusação, "
+            "e os despachos seguem para as cidades da rota.", "ganho"
+        )
+        self.concluir()
+
+    def prova(self, texto: str, atributo: str, minimo: int,
+              sucesso: Callable[[], None], falha: Callable[[], None]) -> tuple:
+        valor = self.jogo.personagem.atributos[atributo]
+        alvo = alvo_prova(valor, minimo, 11 if self.informado else 14)
+        detalhe = f"{chance_prova(alvo)}% · falha: combate" if alvo else f"Requer {atributo} {minimo}"
+        return (texto, partial(self.rolar, alvo, sucesso, falha), alvo is not None, detalhe)
+
+    def rolar(self, alvo: int | None, sucesso: Callable, falha: Callable) -> None:
+        if alvo is None:
+            return
+        tirada = self.jogo.sorteio.randint(1, 20)
+        self.jogo.som("dado")
+        resultado = "Sucesso" if tirada >= alvo else "Alerta!"
+        self.jogo.narrar(f"d20: {tirada} · Alvo {alvo} — {resultado}", "local")
+        (sucesso if tirada >= alvo else falha)()
+
+    def lutar(self, nome, nivel, vida, forca, arma, armadura, vitoria, chefe=False) -> None:
+        inimigo = criar_inimigo(nome, nivel, vida, forca, arma, armadura)
+        self.jogo.trilha = "boss" if chefe else "battle"
+        self.jogo.iniciar_combate(inimigo, vitoria, self.derrota, self.sair)
+
+    def derrota(self) -> None:
+        self.ativo = False
+        self.jogo.trilha = ""
+        self.jogo.mundo.morrer()
+
+    def sair(self) -> None:
+        self.ativo = False
+        self.jogo.personagem.furia = 0
+        self.jogo.trilha = ""
+        self.jogo.mundo.cidade.taverna()
+
+    def concluir(self) -> None:
+        if self.concluidos >= len(MARCOS):
+            return
+        xp, ouro = PAGAMENTOS[self.concluidos]
+        self.jogo.ganhar_xp(xp)
+        self.jogo.personagem.ouro += ouro
+        self.jogo.personagem.trofeus.add(MARCOS[self.concluidos][1])
+        self.concluidos += 1
+        self.jogo.narrar(f"Marco concluído · +{xp} XP · +{ouro} ouro.", "ganho")
+        if self.concluidos == 1:
+            self.jogo.narrar("Expedições Lv 11–30 liberadas.", "ganho")
+        self.sair()

@@ -2,9 +2,12 @@
 
 from dataclasses import replace
 
-from conteudo import CONTRATOS, CONTRATOS_INICIAIS, Contrato, Evento
+from conteudo import (
+    CONTRATOS, CONTRATOS_ALTOS, CONTRATOS_INICIAIS, MISSOES_NOVAS, Contrato, Evento,
+)
 
 UNICOS = {contrato.nome for contrato in CONTRATOS_INICIAIS.values()}
+UNICOS.update(contrato.nome for lista in MISSOES_NOVAS.values() for contrato in lista)
 ALTERNATIVAS = {
     "Floresta": (
         "Inspecionar os marcos da mata", 2,
@@ -35,15 +38,20 @@ ROTINAS = {
 }
 CATALOGO = {
     contrato.nome: contrato
-    for lista in (*CONTRATOS.values(), *ROTINAS.values())
+    for lista in (*CONTRATOS.values(), *ROTINAS.values(),
+                  *MISSOES_NOVAS.values(), *CONTRATOS_ALTOS.values())
     for contrato in lista
 }
 
 
-def ofertas(ciclo: int, entregues: set[str]) -> list[tuple[str, Contrato]]:
+def ofertas(ciclo: int, entregues: set[str], faixa_alta: bool = False) -> list[tuple[str, Contrato]]:
     quadro = []
     for regiao, unico in CONTRATOS_INICIAIS.items():
-        for contrato in (unico, ROTINAS[regiao][ciclo % len(ROTINAS[regiao])]):
+        disponiveis = (unico, ROTINAS[regiao][ciclo % len(ROTINAS[regiao])],
+                       *MISSOES_NOVAS[regiao])
+        if faixa_alta:
+            disponiveis += CONTRATOS_ALTOS[regiao]
+        for contrato in disponiveis:
             if chave_contrato(contrato, ciclo) not in entregues:
                 quadro.append((regiao, contrato))
     return quadro
@@ -56,5 +64,10 @@ def chave_contrato(contrato: Contrato, ciclo: int) -> str:
 
 
 def pertence_regiao(contrato: Contrato, regiao: str) -> bool:
-    nomes = {item.nome for item in (*CONTRATOS[regiao], *ROTINAS[regiao])}
+    nomes = {item.nome for item in (*CONTRATOS[regiao], *ROTINAS[regiao],
+                                    *MISSOES_NOVAS[regiao], *CONTRATOS_ALTOS[regiao])}
     return contrato.nome in nomes
+
+
+def regiao_contrato(contrato: Contrato) -> str:
+    return next((nome for nome in CONTRATOS if pertence_regiao(contrato, nome)), "—")

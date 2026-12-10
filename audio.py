@@ -8,6 +8,7 @@ SONS = Path(__file__).resolve().parent / "sons"
 EFEITOS = {
     "venda": "Ding", "craft": "Craft_saw_and_hammer", "cura": "Drink_tap",
     "ataque": "Stab", "save": "Make_a_note",
+    **{nome: nome for nome in ("dado", "defesa", "esquiva", "critico", "furia", "contrato", "expedicao")},
 }
 APRESENTACOES = ("Bardo_1", "Bardo_2", "Rocker_melody_1", "Rocker_melody_2")
 
@@ -19,6 +20,7 @@ class Audio:
         self.mudo = False
         self.disponivel = False
         self.local = ""
+        self.trilha = ""
         self.prazo_saida: float | None = None
         self.efeitos = {}
         self.sorteio = Random()
@@ -61,6 +63,21 @@ class Audio:
             self.bardo.fadeout(350)
             self.prazo_saida = monotonic() + 0.5
 
+    def mudar_trilha(self, faixa: str) -> None:
+        if not self.disponivel or self.trilha == faixa:
+            return
+        self.trilha = faixa
+        if self.mudo or not faixa:
+            self.mixer.music.stop()
+            return
+        caminho = SONS / f"{faixa}.ogg"
+        if not caminho.is_file():
+            self.mixer.music.stop()
+            return
+        self.mixer.music.load(str(caminho))
+        self.mixer.music.set_volume(0.23)
+        self.mixer.music.play(-1, fade_ms=500)
+
     def tocar(self, evento: str) -> None:
         if not self.disponivel or self.mudo:
             return
@@ -87,10 +104,14 @@ class Audio:
         self.mudo = not self.mudo
         if self.mudo:
             self.mixer.stop()
+            self.mixer.music.stop()
         else:
             local = self.local
             self.local = ""
             self.mudar_local(local)
+            trilha = self.trilha
+            self.trilha = ""
+            self.mudar_trilha(trilha)
 
     def fechar(self) -> None:
         if self.disponivel:

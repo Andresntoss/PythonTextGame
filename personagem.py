@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from balanceamento import (
-    ESCALA_VIDA, ESTAMINA_MAXIMA, RECUPERACAO_MORTE_PERCENTUAL, perda_xp, xp_proximo,
+    ESCALA_VIDA, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
+    DESCANSO_MANA_PERCENTUAL, estamina_maxima, perda_xp, xp_proximo,
 )
 from itens import ITENS, espacos_ocupados
 
@@ -29,6 +30,10 @@ class Combatente:
     protecao_natural: str = "Sem armadura"
 
     @property
+    def estamina_maxima(self) -> int:
+        return estamina_maxima(self.atributos["DES"])
+
+    @property
     def tipo_ataque(self) -> str:
         return ITENS[self.arma].dano if self.arma else self.tipo_ataque_natural
 
@@ -47,6 +52,8 @@ class Personagem(Combatente):
     """Mantém a progressão durável e a mochila do jogador."""
 
     adulto: bool = False
+    mana: int = 0
+    origem: str = ""
     furia: int = 0
     xp: int = 0
     maior_nivel: int = 1
@@ -67,14 +74,25 @@ class Personagem(Combatente):
         self.adulto = True
         self.recalcular_vida()
         self.descansar()
+        self.mana = self.mana_maxima
+
+    @property
+    def mana_maxima(self) -> int:
+        return MANA_BASE + self.atributos["INT"] if self.adulto else 0
+
+    def restaurar_mana(self, quantidade: int) -> int:
+        ganho = min(quantidade, self.mana_maxima - self.mana)
+        self.mana += ganho
+        return ganho
 
     def recalcular_vida(self) -> None:
         self.vida_maxima = (10 + 2 * self.atributos["VIT"]) * ESCALA_VIDA
 
     def descansar(self) -> None:
         self.vida = self.vida_maxima
-        self.estamina = ESTAMINA_MAXIMA
+        self.estamina = self.estamina_maxima
         self.caido = False
+        self.restaurar_mana(self.mana_maxima * DESCANSO_MANA_PERCENTUAL // 100)
 
     def progresso(self) -> tuple[int, int]:
         """Retorna o XP dentro do nível e o custo do próximo."""
@@ -104,7 +122,7 @@ class Personagem(Combatente):
         self.furia = 0
         self.atualizar_nivel()
         self.vida = max(1, self.vida_maxima * RECUPERACAO_MORTE_PERCENTUAL // 100)
-        self.estamina = ESTAMINA_MAXIMA * RECUPERACAO_MORTE_PERCENTUAL // 100
+        self.estamina = self.estamina_maxima * RECUPERACAO_MORTE_PERCENTUAL // 100
         self.caido = False
         return perda, ouro
 

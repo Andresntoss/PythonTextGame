@@ -50,7 +50,8 @@ class Cidade:
         self.jogo.menu(
             ("Comprar equipamento", partial(self.loja, True, False)),
             ("Vender equipamento", partial(self.loja, True, True)),
-            ("Equipar item da mochila", self.equipar), ("Voltar", self.abrir),
+            ("Equipar item da mochila", self.equipar), ("Conversar", self.conversar_armeiro),
+            ("Voltar", self.abrir),
         )
 
     def loja(self, equipamento: bool, vendendo: bool) -> None:
@@ -169,7 +170,7 @@ class Cidade:
                 (f"{contrato.nome} · {regiao} · {contrato.ouro} ouro",
                  partial(self.aceitar, contrato))
                 for regiao, contrato in ofertas(
-                    self.jogo.mundo.calendario.ciclo, self.entregues
+                    self.jogo.mundo.calendario.ciclo, self.entregues, self.jogo.capitulo.concluidos > 0
                 )
             ]
         semana = self.jogo.mundo.calendario.semanas
@@ -178,7 +179,9 @@ class Cidade:
             "O bardo já tocou nesta semana" if semana == self.ultima_semana_bardo
             else f"Pagar {PRECO_BARDO} ouro ao bardo"
         )
-        self.jogo.menu(*opcoes, (rotulo, self.bardo, disponivel), ("Voltar", self.abrir))
+        self.jogo.menu(*opcoes, *self.jogo.capitulo.opcoes_guilda(),
+                       ("Conversar", self.conversar_guilda),
+                       (rotulo, self.bardo, disponivel), ("Voltar", self.abrir))
 
     def bardo(self) -> None:
         semana = self.jogo.mundo.calendario.semanas
@@ -213,11 +216,47 @@ class Cidade:
             return
         self.entregues.add(chave)
         self.p.ouro += contrato.ouro
-        self.p.ganhar_xp(contrato.xp)
+        self.jogo.ganhar_xp(contrato.xp)
         if contrato.recompensa:
             self.p.mochila[contrato.recompensa] += 1
+        if contrato.musica:
+            from trilhas import TRILHAS
+            self.jogo.musicas.add(contrato.musica)
+            self.jogo.narrar(f"Música liberada no Esconderijo: {TRILHAS[contrato.musica]}.", "ganho")
+        self.jogo.som("contrato")
         self.jogo.narrar(
             f"Contrato entregue: +{contrato.ouro} ouro e +{contrato.xp} XP."
         )
         self.abandonar()
 
+
+
+    def dica(self, texto: str, voltar) -> None:
+        self.jogo.narrar(texto, "aviso")
+        self.jogo.menu(("Voltar à conversa", voltar))
+
+    def conversar_armeiro(self) -> None:
+        self.jogo.menu(
+            ("Tipos de dano", partial(
+                self.dica, "«Lâminas vencem pano acolchoado, pontas atravessam couro "
+                "e pancadas castigam placa. Confira a proteção antes de escolher a arma.»",
+                self.conversar_armeiro)),
+            ("Preparar a expedição", partial(
+                self.dica, "«Na Floresta predomina couro. Nas cavernas, pano; na serra, placa. "
+                "Um guardião pode quebrar a regra.»", self.conversar_armeiro)),
+            ("Voltar ao Armeiro", self.armeiro),
+        )
+
+    def conversar_guilda(self) -> None:
+        self.jogo.menu(
+            ("Contratos e calendário", partial(
+                self.dica, "«O quadro muda no início do mês. Um contrato aceito continua seu. "
+                "A recompensa sai quando você volta e entrega a prova.»", self.conversar_guilda)),
+            ("Preparar a travessia", partial(
+                self.dica, "«Uma corda abre outro caminho, mas pode ficar presa. "
+                "Na retirada, o saque provisório fica para trás.»", self.conversar_guilda)),
+            ("Pontos de atributo", partial(
+                self.dica, "«Cada nível inédito rende um ponto. Retomar terreno perdido "
+                "na derrota não rende um segundo prêmio.»", self.conversar_guilda)),
+            ("Voltar à Taverna", self.taverna),
+        )

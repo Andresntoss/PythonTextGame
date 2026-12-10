@@ -1,5 +1,6 @@
 """Regressões do ciclo de jogo sem dependência da janela."""
 
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,7 +14,7 @@ from inimigos import criar_inimigo
 from jogo import Jogo
 from personagem import Personagem
 from salvamento import Salvamento
-from guilda import ofertas
+from guilda import CATALOGO, ofertas
 from itens import distribuir_pilhas
 
 
@@ -25,6 +26,12 @@ class SorteioPrevisivel(Random):
 
     def random(self):
         return 0.01
+
+    def randrange(self, start, stop=None, step=1):
+        if stop is None and start == 1000:
+            return 999
+        return super().randrange(start, stop, step)
+
 
 
 class TesteJogo(unittest.TestCase):
@@ -224,12 +231,12 @@ class TesteJogo(unittest.TestCase):
         alvo = criar_inimigo("Vigia", 1, 400, 0, "Lança", "Gibão acolchoado")
         combate = Combate(p, alvo, SorteioPrevisivel())
         combate.rodada("Defender")
-        self.assertEqual(p.estamina, 90)
+        self.assertEqual(p.estamina, p.estamina_maxima - 10)
         self.assertEqual(p.furia, 25)
         vida = p.vida
         combate.rodada("Investida")
         self.assertEqual(p.vida, vida)
-        self.assertEqual(p.estamina, 40)
+        self.assertEqual(p.estamina, p.estamina_maxima - 60)
         p.estamina = 0
         combate.rodada("Recobrar o fôlego")
         self.assertEqual(p.estamina, 25)
@@ -299,6 +306,7 @@ class TesteJogo(unittest.TestCase):
         jogo = self.escapar()
         p = jogo.personagem
         p.vida = 50
+        p.furia = 0
         p.mochila["Bandagem"] = 1
         jogo.mundo.entrar("Floresta")
         alvo = criar_inimigo("Vigia", 1, 200, 0)
@@ -364,6 +372,180 @@ class TesteJogo(unittest.TestCase):
             saves.caminho(1).write_text("corrompido", encoding="utf-8")
             self.assertIn("inválido", saves.resumo(1))
             self.assertEqual(saves.carregar(2).personagem.ouro, 23)
+
+
+    def test_origens_trilha_e_estamina_do_prologo(self):
+        jogo = Jogo(SorteioPrevisivel())
+        self.assertEqual(jogo.trilha, "journey")
+        self.escolher(jogo, "Nascer")
+        for _ in range(3):
+            self.assertEqual(len(jogo.opcoes), 5)
+            self.assertTrue(jogo.escolher("5"))
+        self.assertEqual(jogo.personagem.origem, "itinerante")
+        self.assertEqual(jogo.cores.count("poema"), 3)
+        self.escolher(jogo, "Começar")
+        self.assertEqual((jogo.trilha, jogo.personagem.estamina), ("title", 50))
+
+    def test_mana_magia_pocao_descanso_e_meditacao(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        self.assertEqual(p.mana_maxima, 5 + p.atributos["INT"])
+        self.assertEqual(p.mana, p.mana_maxima)
+        p.habilidades.add("Centelha")
+        p.mana = 8
+        p.mochila["Poção de mana"] = 4
+        jogo.mundo.entrar("Floresta")
+        alvo = criar_inimigo("Vigia", 1, 400, 0)
+        jogo.iniciar_combate(alvo, lambda: None, jogo.mundo.morrer)
+        estamina = p.estamina
+        self.escolher(jogo, "Centelha")
+        self.assertEqual((p.mana, p.estamina), (0, estamina))
+        self.assertEqual(alvo.vida, 400 - 10 * (6 + p.atributos["INT"] // 2))
+        for _ in range(3):
+            p.mana = 0
+            p.vida = p.vida_maxima
+            self.escolher(jogo, "Beber Poção")
+            self.assertEqual(p.mana, p.mana_maxima // 2)
+        p.mana = 0
+        self.assertFalse(jogo.mundo.expedicao.pocoes.disponivel(p))
+        jogo.encerrar_combate()
+        jogo.mundo.expedicao.fugir()
+        jogo.mundo.descansar()
+        self.assertEqual(p.mana, p.mana_maxima // 5)
+        p.mochila["Seda lunar"] = 1
+        jogo.mundo.meditar()
+        self.assertEqual((p.mana, p.mochila["Seda lunar"]), (p.mana_maxima, 0))
+
+    def test_d20_minimo_chance_e_rolagem_unica(self):
+        from balanceamento import alvo_prova, chance_prova
+        self.assertIsNone(alvo_prova(5, 6, 14))
+        self.assertEqual(chance_prova(alvo_prova(7, 6, 14)), 45)
+        self.assertEqual(chance_prova(alvo_prova(11, 6, 14)), 80)
+        jogo = self.escapar()
+        jogo.mundo.entrar("Floresta")
+        exp = jogo.mundo.expedicao
+        atributo = exp.evento.atributo
+        jogo.personagem.atributos[atributo] = 0
+        exp.testar_atributo()
+        self.assertEqual(exp.xp, 0)
+        jogo.personagem.atributos[atributo] = 10
+        exp.testar_atributo()
+        self.assertIn("dado", jogo.sons)
+        self.assertGreater(exp.xp, 0)
+
+    def test_capitulo_tres_marcos_e_cinco_etapas(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        capitulo = jogo.capitulo
+        self.assertFalse(capitulo.opcoes_guilda()[0][2])
+        for atributo in p.atributos:
+            p.atributos[atributo] = 20
+        p.recalcular_vida()
+        p.descansar()
+        p.ganhar_xp(sum(xp_proximo(nivel) for nivel in range(1, 10)))
+        jogo.mundo.cidade.taverna()
+        self.escolher(jogo, "História")
+        self.escolher(jogo, "Conversar com o barqueiro")
+        self.escolher(jogo, "Seguir pela margem")
+        self.escolher(jogo, "Enfrentar o chefe")
+        self.vencer(jogo)
+        self.escolher(jogo, "Levar os indícios")
+        self.assertEqual(capitulo.concluidos, 1)
+        p.descansar()
+        jogo.mundo.regiao("Floresta")
+        self.escolher(jogo, "Lv 11–30")
+        self.escolher(jogo, "Entrar")
+        self.assertEqual(len(jogo.mundo.expedicao.eventos), 5)
+        jogo.mundo.expedicao.fugir()
+        self.assertEqual(len([c for _, c in ofertas(0, set(), True) if c.faixa == 1]), 6)
+        p.ganhar_xp(sum(xp_proximo(nivel) for nivel in range(p.nivel, 20)))
+        jogo.mundo.cidade.taverna()
+        self.escolher(jogo, "História")
+        self.escolher(jogo, "Investigar o depósito")
+        self.escolher(jogo, "Mostrar a ordem")
+        self.escolher(jogo, "Guardar as coordenadas")
+        self.assertEqual(capitulo.concluidos, 2)
+        p.ganhar_xp(sum(xp_proximo(nivel) for nivel in range(p.nivel, 30)))
+        p.descansar()
+        jogo.mundo.cidade.taverna()
+        self.escolher(jogo, "História")
+        self.escolher(jogo, "Conversar com o cozinheiro")
+        self.escolher(jogo, "Usar a passagem")
+        jogo.sorteio.randint = lambda a, b: 20
+        self.escolher(jogo, "Esperar o clarão")
+        self.escolher(jogo, "Enfrentar o comandante")
+        self.vencer(jogo)
+        self.escolher(jogo, "Voltar à Guilda")
+        self.escolher(jogo, "Apresentar as provas")
+        self.assertEqual(capitulo.concluidos, 3)
+        self.assertEqual(capitulo.opcoes_guilda(), [])
+
+    def test_musica_por_entrega_e_migracao_antiga(self):
+        jogo = self.escapar()
+        cidade = jogo.mundo.cidade
+        cidade.aceitar(CATALOGO["Ecos do lar"])
+        self.assertNotIn("echoes", jogo.musicas)
+        cidade.contrato_pronto = True
+        cidade.entregar()
+        self.assertIn("echoes", jogo.musicas)
+        jogo.mundo.esconderijo()
+        jogo.mundo.escolher_musica("echoes")
+        with TemporaryDirectory() as pasta:
+            salva = Salvamento(Path(pasta))
+            salva.salvar(1, jogo)
+            nova = salva.carregar(1)
+            self.assertEqual(nova.trilha_esconderijo, "echoes")
+            dados = salva.exportar(jogo)
+            dados["versao"] = 1
+            for campo in ("mana", "origem"):
+                dados["personagem"].pop(campo)
+            for campo in ("capitulo", "provas", "musicas", "trilha"):
+                dados.pop(campo)
+            salva.caminho(2).write_text(json.dumps(dados), encoding="utf-8")
+            antiga = salva.carregar(2)
+            self.assertEqual(antiga.personagem.mana, antiga.personagem.mana_maxima)
+            self.assertEqual(antiga.personagem.origem, "")
+
+
+    def test_esquiva_sem_furia_e_critico(self):
+        from balanceamento import chance_critico, chance_esquiva
+        self.assertEqual(chance_esquiva(34), 300)
+        self.assertEqual(chance_critico(23), 250)
+        sorteio = SorteioPrevisivel()
+        sorteio.randrange = lambda *args: 0
+        p = Personagem("Você", atributos={"AGI": 10, "SOR": 10, "DES": 10,
+                                          "INT": 2, "VIT": 2, "FOR": 4})
+        p.tornar_adulto()
+        alvo = criar_inimigo("Adversário", 1, 160, 0)
+        combate = Combate(p, alvo, sorteio)
+        combate.rodada("Ataque fraco")
+        self.assertEqual(alvo.vida, 115)
+        self.assertEqual((p.vida, p.furia), (p.vida_maxima, 0))
+        self.assertEqual(combate.efeitos, ["critico", "esquiva"])
+
+    def test_expedicoes_altas_regioes_e_recompensa_provisoria(self):
+        for regiao in SITUACOES:
+            with self.subTest(regiao=regiao):
+                jogo = self.escapar()
+                jogo.capitulo.concluidos = 1
+                jogo.personagem.atributos["VIT"] = 20
+                jogo.personagem.recalcular_vida()
+                jogo.personagem.descansar()
+                anterior = jogo.personagem.xp
+                jogo.mundo.entrar(regiao, faixa=1)
+                self.assertEqual(jogo.mundo.expedicao.nivel, 11)
+                self.assertEqual(len(jogo.mundo.expedicao.eventos), 5)
+                self.resolver_expedicao(jogo)
+                self.assertGreater(jogo.personagem.xp, anterior)
+                self.assertEqual(jogo.personagem.ouro, 0)
+
+    def test_morte_mantem_mana_e_capitulo(self):
+        jogo = self.escapar()
+        jogo.personagem.mana = 1
+        jogo.capitulo.concluidos = 1
+        jogo.mundo.morrer()
+        self.assertEqual(jogo.personagem.mana, 1)
+        self.assertEqual(jogo.capitulo.concluidos, 1)
 
 
 if __name__ == "__main__":

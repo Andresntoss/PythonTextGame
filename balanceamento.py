@@ -34,7 +34,6 @@ ACOES_COMBATE = {
     "Investida": (50, 5, False),
     "Recobrar o fôlego": (0, 0, True),
     "Golpe especial": (0, 7, False),
-    "Centelha": (30, 4, False),
 }
 ACOES_BASICAS = ("Ataque fraco", "Ataque forte", "Defender", "Investida")
 
@@ -85,3 +84,42 @@ def dificuldade_evento(nivel: int) -> int:
 def parametros_adversario(nivel: int, final: bool) -> tuple[int, int]:
     """Vida e força da criatura da expedição."""
     return 2 * (35 + 7 * nivel + (15 if final else 0)), (nivel - 1) // 2
+
+MANA_BASE = 5
+PRECO_POCAO_MANA = 21
+LIMITE_POCOES_MANA = 3
+DESCANSO_MANA_PERCENTUAL = 20
+ESTAMINA_PROLOGO = 50
+DANO_CRITICO_PERCENTUAL = 150
+
+
+def estamina_maxima(destreza: int) -> int:
+    return ESTAMINA_MAXIMA + 3 * destreza // 2
+
+
+def chance_critico(sorte: int) -> int:
+    """Retorna a chance em décimos de ponto percentual."""
+    return min(250, sorte * 11)
+
+
+def chance_esquiva(agilidade: int) -> int:
+    return min(300, agilidade * 9)
+
+
+def chance_duplicar(sorte: int) -> int:
+    return min(150, sorte * 5)
+
+
+def minimo_prova(nivel: int, dificuldade: int = 0) -> int:
+    base = dificuldade_evento(nivel) if nivel <= 10 else 6 + (nivel - 11) // 6
+    return max(1, base + dificuldade)
+
+
+def alvo_prova(atributo: int, minimo: int, alvo_base: int = 11) -> int | None:
+    if atributo < minimo:
+        return None
+    return max(5, alvo_base - 2 * (atributo - minimo))
+
+
+def chance_prova(alvo: int | None) -> int:
+    return (21 - alvo) * 5 if alvo is not None else 0

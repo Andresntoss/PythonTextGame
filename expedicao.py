@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 from balanceamento import (
     CHANCE_SAQUE, CURA_BANDAGEM, DANO_DESVIO_EVENTO, DANO_FALHA_EVENTO,
     LIMITE_BANDAGENS,
-    dificuldade_evento, xp_encontro,
+    alvo_prova, chance_prova, minimo_prova, xp_encontro,
 )
-from conteudo import ACOES_ATRIBUTO, Contrato, Evento, Situacao
+from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
+from consumiveis import PocoesMana
 from inimigos import adversario_regional
 
 if TYPE_CHECKING:
@@ -21,12 +22,14 @@ class Expedicao:
 
     def __init__(
         self, mundo: "Mundo", regiao: str, situacao: Situacao,
-        contrato: Contrato | None
+        contrato: Contrato | None, faixa: int = 0
     ) -> None:
         self.mundo = mundo
         self.jogo = mundo.jogo
         self.regiao = regiao
         self.contrato = contrato
+        self.pocoes = PocoesMana()
+        self.limite_nivel = 30 if faixa else 10
         self.saques: Counter[str] = Counter()
         self.xp = 0
         self.bandagens_usadas = 0
@@ -34,14 +37,19 @@ class Expedicao:
         self.objetivo = False
         self.tentou_enigma = False
         self.ajudou_coletor = False
-        self.nivel = min(10, self.jogo.personagem.nivel)
+        piso = max(11, contrato.nivel if contrato else 11) if faixa else 1
+        self.nivel = min(self.limite_nivel, max(piso, self.jogo.personagem.nivel))
         sorteio = self.jogo.sorteio
         self.titulo = situacao.titulo
-        self.eventos = (
-            sorteio.choice(situacao.chegadas),
-            contrato.evento if contrato else sorteio.choice(situacao.descobertas),
-            sorteio.choice(situacao.finais),
-        )
+        primeira = sorteio.choice(situacao.chegadas)
+        meio = contrato.evento if contrato else sorteio.choice(situacao.descobertas)
+        final = sorteio.choice(situacao.finais)
+        extras = ()
+        if faixa:
+            travessias, buscas = EXTENSOES[regiao]
+            adicionais = [evento for evento in buscas if not (meio.inimigo and evento.inimigo)]
+            extras = (sorteio.choice(travessias), sorteio.choice(adicionais))
+        self.eventos = (primeira, meio, *extras, final)
 
     @property
     def evento(self) -> Evento:
@@ -56,7 +64,7 @@ class Expedicao:
         self.mostrar_evento()
 
     def mostrar_evento(self) -> None:
-        self.jogo.narrar(f"Etapa {self.etapa + 1}/3 · {self.evento.texto}", "local")
+        self.jogo.narrar(f"Etapa {self.etapa + 1}/{len(self.eventos)} · {self.evento.texto}", "local")
         self.menu_evento()
 
     def tem_item(self, nome: str) -> bool:
@@ -66,13 +74,20 @@ class Expedicao:
         evento = self.evento
         if evento.inimigo:
             self.jogo.menu(("Enfrentar", self.combater),
-                           ("Fugir", self.confirmar_fuga), self.opcao_bandagem())
+                           ("Fugir", self.confirmar_fuga), self.opcao_bandagem(),
+                           self.jogo.opcao_pocao(self.menu_evento))
             return
 
+        minimo, alvo = self.prova()
+        valor = self.jogo.personagem.atributos[evento.atributo]
+        detalhe = (
+            f"Mín. {evento.atributo} {minimo} · {chance_prova(alvo)}% · −{DANO_FALHA_EVENTO} PV se falhar"
+            if alvo is not None else f"Requer {evento.atributo} {minimo} · você tem {valor}"
+        )
         opcoes = [
-            (f"{ACOES_ATRIBUTO[evento.atributo]} · {evento.atributo} · falha: −{DANO_FALHA_EVENTO} PV",
-             self.testar_atributo),
-            (f"Contornar pelo terreno difícil · −{DANO_DESVIO_EVENTO} PV", self.desviar),
+            (ACOES_ATRIBUTO[evento.atributo], self.testar_atributo, alvo is not None, detalhe),
+            ("Contornar pelo terreno difícil", self.desviar, True,
+             f"−{DANO_DESVIO_EVENTO} PV garantidos"),
         ]
         if evento.enigma and not self.tentou_enigma:
             opcoes[0:0] = [
@@ -89,7 +104,8 @@ class Expedicao:
                               self.usar_corda, self.tem_item("Corda")))
             if self.ajudou_coletor:
                 opcoes.insert(0, ("Seguir o atalho do coletor", self.concluir_etapa))
-        self.jogo.menu(*opcoes, ("Fugir", self.confirmar_fuga), self.opcao_bandagem())
+        self.jogo.menu(*opcoes, ("Fugir", self.confirmar_fuga), self.opcao_bandagem(),
+                           self.jogo.opcao_pocao(self.menu_evento))
 
     def resolver_enigma(self, resposta: str) -> None:
         if resposta == self.evento.solucao:
@@ -118,9 +134,10 @@ class Expedicao:
     def opcao_bandagem(self, acao=None) -> tuple:
         restantes = LIMITE_BANDAGENS - self.bandagens_usadas
         return (
-            f"Usar Bandagem (+{CURA_BANDAGEM} PV · {restantes} usos)",
+            "Usar Bandagem",
             acao or self.curar_fora_combate,
             self.pode_curar(),
+            f"+{CURA_BANDAGEM} PV · {restantes} usos" + (" · usa o turno" if acao else ""),
         )
 
     def curar(self) -> str:
@@ -155,9 +172,21 @@ class Expedicao:
         )
         self.concluir_etapa()
 
-    def testar_atributo(self) -> None:
+    def prova(self) -> tuple[int, int | None]:
+        minimo = minimo_prova(self.nivel, self.evento.dificuldade)
+        base = 14 if self.final or self.evento.dificuldade > 0 else 11
         valor = self.jogo.personagem.atributos[self.evento.atributo]
-        if valor >= dificuldade_evento(self.nivel):
+        return minimo, alvo_prova(valor, minimo, base)
+
+    def testar_atributo(self) -> None:
+        _, alvo = self.prova()
+        if alvo is None:
+            return
+        tirada = self.jogo.sorteio.randint(1, 20)
+        self.jogo.som("dado")
+        resultado = "Sucesso" if tirada >= alvo else "Falha"
+        self.jogo.narrar(f"d20: {tirada} · Alvo: {alvo} — {resultado}.", "local")
+        if tirada >= alvo:
             self.jogo.narrar("Você supera o obstáculo sem se ferir.")
             self.concluir_etapa()
         else:
@@ -180,7 +209,7 @@ class Expedicao:
         )
 
     def combater(self) -> None:
-        nivel = min(10, self.nivel + int(self.final))
+        nivel = min(self.limite_nivel, self.nivel + int(self.final))
         criatura = adversario_regional(self.regiao, self.evento.inimigo, nivel, self.final)
         self.jogo.iniciar_combate(
             criatura, partial(self.vencer_combate, nivel), self.mundo.morrer,
@@ -193,12 +222,12 @@ class Expedicao:
 
     def concluir_etapa(self, nivel: int | None = None, tipo: str = "evento") -> None:
         self.objetivo = self.objetivo or self.evento.objetivo
-        nivel = nivel if nivel is not None else min(10, self.nivel + int(self.final))
+        nivel = nivel if nivel is not None else min(self.limite_nivel, self.nivel + int(self.final))
         tipo = "final" if self.final else tipo
         self.xp += xp_encontro(nivel, self.jogo.personagem.nivel, tipo)
         if self.jogo.sorteio.random() < CHANCE_SAQUE:
             item = self.jogo.sorteio.choice(self.evento.saque)
-            self.mundo.oferecer_achado(item, self.avancar, self.saques)
+            self.mundo.achado_vendavel(item, self.avancar, self.saques)
         else:
             self.avancar()
 

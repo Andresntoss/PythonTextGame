@@ -8,15 +8,16 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from balanceamento import (
-    DESCANSOS_MENSAIS, ESTAMINA_MAXIMA, FURIA_MAXIMA, MAX_FORRAGEIO,
+    DESCANSOS_MENSAIS, FURIA_MAXIMA, MANA_BASE, MAX_FORRAGEIO,
 )
 from calendario import Calendario
 from guilda import CATALOGO
 from itens import ITENS, espacos_ocupados
 from jogo import Jogo
 from personagem import Personagem
+from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
-VERSAO = 1
+VERSAO = 2
 SLOTS = (1, 2)
 COLECOES = ("trofeus", "guardados", "habilidades")
 LOCAIS = ("Cidade", "Taverna", "Floresta", "Montanha", "Caverna",
@@ -37,8 +38,18 @@ class Salvamento:
     def ler(self, slot: int) -> dict:
         with self.caminho(slot).open(encoding="utf-8") as arquivo:
             dados = json.load(arquivo)
-        if not isinstance(dados, dict) or dados.get("versao") != VERSAO:
+        if not isinstance(dados, dict) or dados.get("versao") not in (1, VERSAO):
             raise ValueError("Save em formato incompatível.")
+        if dados["versao"] == 1:
+            ficha = dados.get("personagem")
+            if not isinstance(ficha, dict):
+                raise ValueError("Ficha antiga inválida.")
+            atributos = ficha.get("atributos", {})
+            inteligencia = atributos.get("INT") if isinstance(atributos, dict) else None
+            if type(inteligencia) is not int:
+                raise ValueError("Atributos antigos inválidos.")
+            ficha.update(mana=MANA_BASE + inteligencia, origem="")
+            dados.update(versao=VERSAO, capitulo=0, provas=False, musicas=[], trilha="")
         return dados
 
     def resumo(self, slot: int) -> str:
@@ -81,6 +92,8 @@ class Salvamento:
         cidade = mundo.cidade
         return {
             "versao": VERSAO, "personagem": ficha, "local": jogo.local,
+            "capitulo": jogo.capitulo.concluidos, "provas": jogo.capitulo.provas,
+            "musicas": sorted(jogo.musicas), "trilha": jogo.trilha_esconderijo,
             "semanas": mundo.calendario.semanas,
             "mantimentos": mundo.calendario.mantimentos,
             "forrageios": mundo.forrageios, "ultimas_situacoes": mundo.ultima_situacao,
@@ -114,7 +127,7 @@ class Salvamento:
         p = Personagem(**ficha)
         if any(type(getattr(p, chave)) is not int or getattr(p, chave) < 0 for chave in (
             "vida", "vida_maxima", "estamina", "furia", "xp", "nivel",
-            "maior_nivel", "pontos", "ouro", "banco", "capacidade",
+            "maior_nivel", "pontos", "ouro", "banco", "capacidade", "mana",
         )):
             raise ValueError("Valor de ficha inválido.")
         if set(p.atributos) != set(modelo.atributos) or any(
@@ -123,7 +136,8 @@ class Salvamento:
             raise ValueError("Atributos inválidos.")
         if (
             p.adulto is not True or not 0 < p.vida <= p.vida_maxima
-            or p.estamina > ESTAMINA_MAXIMA or p.furia > FURIA_MAXIMA or not 1 <= p.nivel <= p.maior_nivel
+            or p.estamina > p.estamina_maxima or p.furia > FURIA_MAXIMA
+            or p.mana > p.mana_maxima or not isinstance(p.origem, str) or not 1 <= p.nivel <= p.maior_nivel
             or p.capacidade not in (4, 8, 12) or espacos_ocupados(p.mochila) > p.capacidade
         ):
             raise ValueError("Estado do personagem inválido.")
@@ -138,6 +152,21 @@ class Salvamento:
         if local not in LOCAIS:
             raise ValueError("Local desconhecido.")
         mundo = jogo.mundo
+        jogo.capitulo.concluidos = inteiro(dados, "capitulo", 0, 3)
+        provas = dados["provas"]
+        if type(provas) is not bool or (provas and jogo.capitulo.concluidos != 2):
+            raise ValueError("Progresso do capítulo inválido.")
+        jogo.capitulo.provas = provas
+        jogo.musicas = conjunto_textos(dados["musicas"])
+        trilha = dados["trilha"]
+        if (
+            not jogo.musicas <= TRILHAS_BLOQUEADAS
+            or (trilha != "" and trilha not in TRILHAS)
+            or (trilha in TRILHAS_BLOQUEADAS and trilha not in jogo.musicas)
+        ):
+            raise ValueError("Trilha inválida.")
+        jogo.trilha_esconderijo = trilha
+        jogo.trilha = ""
         semanas = inteiro(dados, "semanas")
         mundo.calendario = Calendario(
             semanas, inteiro(dados, "mantimentos", 0, DESCANSOS_MENSAIS)

@@ -4,10 +4,10 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    AGILIDADE_ABERTURA, DANO_ABERTURA, DANO_TROPECO, FORCA_GRADE,
+    AGILIDADE_ABERTURA, DANO_ABERTURA, DANO_TROPECO, ESTAMINA_PROLOGO, FORCA_GRADE,
 )
 from inimigos import criar_inimigo
-from origens import ETAPAS
+from origens import ESTROFES, ETAPAS
 
 if TYPE_CHECKING:
     from jogo import Jogo
@@ -16,19 +16,15 @@ if TYPE_CHECKING:
 class Prologo:
     def __init__(self, jogo: "Jogo") -> None:
         self.jogo = jogo
+        self.dicas: set[str] = set()
 
     def iniciar(self) -> None:
         self.jogo.narrar(
-            "Antes do primeiro fôlego, havia o escuro,\n"
-            "o nome não dito e o chão por vir.\n"
-            "As pedras já guardavam o peso dos passos,\n"
-            "mas ninguém sabia qual trilha ia abrir.\n\n"
-            "Nada tinha dono, promessa ou memória,\n"
-            "nenhuma cicatriz contava o que foi;\n"
-            "o mundo era apenas o espaço em branco\n"
-            "onde o risco se esconde e o destino constrói.\n\n"
+            "ANTES DO PRIMEIRO FÔLEGO\n\n"
+            "Antes do nome, havia o escuro.\n"
+            "Antes dos passos, o chão por vir.\n"
             "O mundo já tinha pedras e caminhos,\n"
-            "e ninguém sabia qual iria se revelar.\n\n"
+            "e ninguém sabia qual você iria seguir.\n\n"
             "Um dia, a pedra guardaria seu silêncio.\n"
             "Por ora, bastava respirar."
         )
@@ -36,14 +32,16 @@ class Prologo:
 
     def etapa(self, indice: int) -> None:
         titulo, pergunta, opcoes = ETAPAS[indice]
-        self.jogo.narrar(f"{titulo}\n{pergunta}")
+        self.jogo.narrar(f"{titulo}\n{pergunta}", "local")
         self.jogo.menu(*[
-            (rotulo, partial(self.responder, indice, rotulo, mudancas))
-            for rotulo, mudancas in opcoes
+            (rotulo, partial(self.responder, indice, escolha, mudancas))
+            for escolha, (rotulo, mudancas) in enumerate(opcoes)
         ])
 
-    def responder(self, indice: int, rotulo: str, mudancas: dict[str, int]) -> None:
-        self.jogo.narrar(f"Você escolheu: {rotulo}.")
+    def responder(self, indice: int, escolha: int, mudancas: dict[str, int]) -> None:
+        if indice == 0:
+            self.jogo.personagem.origem = ("pobre", "rica", "escravizada", "artesa", "itinerante")[escolha]
+        self.jogo.narrar(ESTROFES[indice][escolha], "poema")
         self.jogo.personagem.aplicar_atributos(mudancas)
         if indice + 1 < len(ETAPAS):
             self.etapa(indice + 1)
@@ -53,6 +51,9 @@ class Prologo:
         self.jogo.menu(("Começar a aventura", self.caverna))
 
     def caverna(self) -> None:
+        self.jogo.trilha = "title"
+        self.jogo.personagem.estamina = ESTAMINA_PROLOGO
+        self.dicas.clear()
         self.jogo.narrar(
             "Sua vida poderia ter seguido muitos caminhos.\n"
             "Todos levavam àquela noite. Você estava destinado a cair.\n"
@@ -61,18 +62,18 @@ class Prologo:
         )
         self.jogo.menu(
             ("Pegar e equipar a tocha", self.pegar_tocha),
-            ("Examinar o local", self.examinar),
+            ("Examinar a parede", self.examinar),
             ("Avançar sem a tocha", self.passagem),
         )
 
     def examinar(self) -> None:
-        self.jogo.narrar("Ao redor, o cheiro de resina queimada ainda é recente,a tocha foi acesa há pouco, e algumas pedras soltas parecem ter sido mexidas há pegadas secas perto da saída.")
+        self.jogo.narrar("Há batidas antigas na pedra, perto da saída.")
 
     def pegar_tocha(self) -> None:
         self.jogo.personagem.arma = "Tocha"
         self.jogo.narrar("Você retira a tocha do suporte e a empunha.")
         self.jogo.menu(("Seguir pela passagem", self.passagem),
-                       ("Examinar o local", self.examinar))
+                       ("Examinar a parede", self.examinar))
 
     def passagem(self) -> None:
         if self.jogo.personagem.arma == "Tocha":
@@ -109,16 +110,16 @@ class Prologo:
             self.jogo.menu(("Esperar o vigia passar", self.passar_escondido))
 
     def vigia(self) -> None:
-        inimigo = criar_inimigo("Vigia", 1, 60, 0, "Lança", "Gibão acolchoado")
+        inimigo = criar_inimigo("Vigia", 1, 60, 0, "Lança", "Colete de couro")
         self.jogo.iniciar_combate(inimigo, self.vencer_vigia, self.derrota)
 
     def passar_escondido(self) -> None:
         self.jogo.narrar("O vigia passa. Num nicho você encontra equipamento de soldado.")
-        self.recolher("Lança", "Gibão acolchoado")
+        self.recolher("Lança", "Colete de couro")
         self.segundo_guarda()
 
     def vencer_vigia(self) -> None:
-        self.recolher("Lança", "Gibão acolchoado")
+        self.recolher("Lança", "Colete de couro")
         self.segundo_guarda()
 
     def segundo_guarda(self) -> None:
@@ -127,7 +128,7 @@ class Prologo:
 
     def guarda(self) -> None:
         inimigo = criar_inimigo(
-            "Segundo guarda", 2, 70, 0, "Espada simples", "Colete de couro"
+            "Segundo guarda", 2, 70, 0, "Espada simples", "Gibão acolchoado"
         )
         self.jogo.iniciar_combate(inimigo, self.escapar, self.derrota)
 
@@ -140,9 +141,26 @@ class Prologo:
                 self.jogo.narrar(f"Você recolhe e equipa {item}.")
 
     def escapar(self) -> None:
-        self.recolher("Espada simples", "Colete de couro")
+        self.jogo.trilha = "final"
+        self.recolher("Espada simples", "Gibão acolchoado")
         self.jogo.narrar("Luz do dia. Você sai da caverna e finalmente está livre.")
         self.jogo.mundo.liberar()
+
+    def dica_combate(self, acao: str, inimigo, dano: int, estamina_anterior: int) -> None:
+        p = self.jogo.personagem
+        if not p.vida or not inimigo.vida or self.jogo.mundo.liberado:
+            return
+        if dano and p.arma == "Tocha" and inimigo.tipo_protecao == "Couro":
+            self.dizer_dica("couro", "«Essa tocha mal atravessa meu couro. Vai pagar pela fuga», diz o vigia.")
+        if acao == "Investida" and p.estamina < 10:
+            self.dizer_dica("folego", "Você sente as pernas pesarem. Precisa recobrar o fôlego antes de atacar de novo.")
+        if acao == "Ataque fraco" and p.estamina > estamina_anterior:
+            self.dizer_dica("fraco", "Um golpe curto. Dá para manter a pressão enquanto recupera o fôlego.")
+
+    def dizer_dica(self, chave: str, texto: str) -> None:
+        if chave not in self.dicas:
+            self.dicas.add(chave)
+            self.jogo.narrar(texto, "aviso")
 
     def derrota(self) -> None:
         self.jogo.narrar("Você cai antes de escapar da caverna.")

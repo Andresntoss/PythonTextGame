@@ -11,6 +11,7 @@ def criar_inimigo(
         nome, nivel, vida, vida, arma=arma, armadura=armadura
     )
     inimigo.atributos["FOR"] = forca
+    inimigo.estamina = inimigo.estamina_maxima
     return inimigo
 
 

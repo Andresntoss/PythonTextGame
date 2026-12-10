@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from balanceamento import (
     CHANCE_FORRAGEIO, CHANCE_MATERIAL_RARO, DESCANSOS_MENSAIS, FAIXAS,
-    ESTAMINA_MAXIMA, MAX_FORRAGEIO, PRECO_MANTIMENTOS,
+    MAX_FORRAGEIO, PRECO_MANTIMENTOS, chance_duplicar,
 )
 from calendario import Calendario
 from cidade import Cidade
@@ -17,6 +17,8 @@ from expedicao import Expedicao
 from inimigos import criar_inimigo
 from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, distribuir_pilhas
 from personagem import Personagem
+from magias import MAGIAS
+from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 if TYPE_CHECKING:
     from jogo import Jogo
@@ -50,11 +52,12 @@ class Mundo:
     def pode_navegar(self) -> bool:
         return (
             self.liberado and self.expedicao is None
-            and not self.no_torneio and not self.ocupado
+            and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
         )
 
     def viajar(self, destino: str) -> None:
         if self.pode_navegar and destino in self.destinos:
+            self.jogo.trilha = ""
             self.destinos[destino]()
 
     def liberar(self) -> None:
@@ -69,7 +72,11 @@ class Mundo:
             f"{nome} · Proteção mais comum: {armadura[nome]}.", "local"
         )
         faixas = [
-            (f"Lv {faixa}", partial(self.preparar, nome), indice == 0)
+            (f"Lv {faixa}", partial(self.preparar, nome, indice),
+             indice == 0 or (indice == 1 and self.jogo.capitulo.concluidos > 0),
+             "Conclua o primeiro marco do Capítulo 1"
+             if indice == 1 and not self.jogo.capitulo.concluidos
+             else "Em desenvolvimento" if indice > 1 else "")
             for indice, faixa in enumerate(FAIXAS)
         ]
         self.jogo.menu(*faixas, (
@@ -77,17 +84,19 @@ class Mundo:
             partial(self.forragear, nome), self.forrageios > 0,
         ))
 
-    def preparar(self, regiao: str) -> None:
-        opcoes = [("Entrar em uma expedição livre", partial(self.entrar, regiao))]
+    def preparar(self, regiao: str, faixa: int = 0) -> None:
+        opcoes = [("Entrar em uma expedição livre", partial(self.entrar, regiao, faixa=faixa))]
         contrato = self.cidade.contrato
         if (
             contrato is not None and pertence_regiao(contrato, regiao)
-            and not self.cidade.contrato_pronto
+            and not self.cidade.contrato_pronto and contrato.faixa == faixa
         ):
-            opcoes.append((contrato.nome, partial(self.entrar, regiao, contrato)))
+            opcoes.append((contrato.nome, partial(self.entrar, regiao, contrato, faixa)))
         self.jogo.menu(*opcoes, ("Voltar", partial(self.regiao, regiao)))
 
-    def entrar(self, regiao: str, contrato: Contrato | None = None) -> None:
+    def entrar(self, regiao: str, contrato: Contrato | None = None, faixa: int = 0) -> None:
+        if faixa not in (0, 1) or (faixa == 1 and not self.jogo.capitulo.concluidos):
+            return
         situacoes = SITUACOES[regiao]
         if contrato:
             situacao = situacoes[contrato.situacao]
@@ -96,7 +105,7 @@ class Mundo:
             candidatas = [situacao for situacao in situacoes if situacao.titulo != anterior]
             situacao = self.jogo.sorteio.choice(candidatas or situacoes)
         self.ultima_situacao[regiao] = situacao.titulo
-        self.expedicao = Expedicao(self, regiao, situacao, contrato)
+        self.expedicao = Expedicao(self, regiao, situacao, contrato, faixa)
         self.expedicao.iniciar()
 
     def recarregar_forrageio(self) -> None:
@@ -110,7 +119,16 @@ class Mundo:
             voltar()
             return
         item = self.jogo.sorteio.choice(TABELAS_FORRAGEIO[regiao])
-        self.oferecer_achado(item, voltar)
+        self.achado_vendavel(item, voltar)
+
+    def achado_vendavel(self, item: str, continuar: Callable[[], None],
+                         saque: Counter[str] | None = None) -> None:
+        if ITENS[item].categoria == "vendável" and self.jogo.sorteio.randrange(1000) < chance_duplicar(
+            self.p.atributos["SOR"]
+        ):
+            self.jogo.narrar(f"A Sorte trouxe duas unidades de {item}.", "ganho")
+            continuar = partial(self.oferecer_achado, item, continuar, saque)
+        self.oferecer_achado(item, continuar, saque)
 
     def oferecer_achado(
         self, item: str, continuar: Callable[[], None],
@@ -159,13 +177,12 @@ class Mundo:
     def concluir_expedicao(self, expedicao: Expedicao) -> None:
         p = self.p
         p.mochila.update(+expedicao.saques)
-        novos = p.ganhar_xp(expedicao.xp)
         self.jogo.narrar(f"Expedição concluída. Saque confirmado e {expedicao.xp} XP.", "ganho")
-        if novos:
-            self.jogo.narrar(f"Você ganhou {novos} ponto(s) de atributo.")
+        self.jogo.ganhar_xp(expedicao.xp)
         if expedicao.contrato and expedicao.objetivo:
             self.cidade.contrato_pronto = True
             self.jogo.narrar("Objetivo cumprido. Entregue o contrato na Taverna.")
+        self.jogo.som("expedicao")
         p.trofeus.add(expedicao.titulo)
         regiao = expedicao.regiao
         self.expedicao = None
@@ -189,31 +206,37 @@ class Mundo:
 
     def esconderijo(self) -> None:
         self.jogo.local = "Esconderijo"
+        if self.jogo.trilha != "final" or self.jogo.trilha_esconderijo:
+            self.jogo.trilha = self.jogo.trilha_esconderijo
         c = self.calendario
         self.jogo.narrar(
             f"Esconderijo · {c.data} · Mantimentos {c.mantimentos}/{DESCANSOS_MENSAIS}",
             "local",
         )
         precisa_descanso = (
-            self.p.vida < self.p.vida_maxima or self.p.estamina < ESTAMINA_MAXIMA
+            self.p.vida < self.p.vida_maxima or self.p.estamina < self.p.estamina_maxima
+            or self.p.mana < self.p.mana_maxima
         )
         self.jogo.menu(
             ("Descansar", self.descansar, bool(c.mantimentos and precisa_descanso)),
             (f"Repor mantimentos · {PRECO_MANTIMENTOS} ouro", self.repor,
              c.pode_repor(self.p.ouro)),
             ("Melhorar atributos", self.atributos, self.p.pontos > 0),
-            ("Guardar troféus", self.guardar),
+            ("Conquistas", self.conquistas),
+            ("Músicas", self.menu_musicas),
         )
 
     def descansar(self) -> None:
-        if self.p.vida == self.p.vida_maxima and self.p.estamina == ESTAMINA_MAXIMA:
+        if (self.p.vida == self.p.vida_maxima and self.p.estamina == self.p.estamina_maxima
+                and self.p.mana == self.p.mana_maxima):
             return
         anterior = self.calendario.ciclo
         if not self.calendario.descansar():
             return
+        mana_anterior = self.p.mana
         self.p.descansar()
         self.p.furia = 0
-        self.jogo.narrar("Você recupera toda a vida e a estamina.", "ganho")
+        self.jogo.narrar(f"Vida e estamina restauradas. Mana: +{self.p.mana - mana_anterior}.", "ganho")
         if self.calendario.ciclo != anterior:
             self.jogo.narrar("Começou um novo mês. O quadro da Guilda mudou.", "local")
         self.esconderijo()
@@ -234,14 +257,30 @@ class Mundo:
 
     def melhorar(self, atributo: str) -> None:
         if self.p.melhorar(atributo):
-            self.jogo.narrar(f"{atributo} aumentou. Restam {self.p.pontos} ponto(s).")
+            self.jogo.narrar(f"{atributo} aumentou. Restam {self.p.pontos} ponto(s).", "ganho")
         self.atributos()
 
-    def guardar(self) -> None:
-        self.p.guardados.update(self.p.trofeus)
-        self.p.trofeus.clear()
-        self.jogo.narrar("Troféus guardados: " + (", ".join(sorted(self.p.guardados)) or "nenhum"))
-        self.esconderijo()
+    def conquistas(self) -> None:
+        nomes = sorted(self.p.trofeus | self.p.guardados)
+        self.jogo.narrar("Conquistas no Esconderijo", "local")
+        self.jogo.narrar("\n".join(nomes) or "Nenhuma conquista registrada.")
+        self.jogo.menu(("Voltar", self.esconderijo))
+
+    def menu_musicas(self) -> None:
+        opcoes = [
+            (titulo, partial(self.escolher_musica, chave),
+             chave not in TRILHAS_BLOQUEADAS or chave in self.jogo.musicas,
+             "Recompensa de contrato" if chave in TRILHAS_BLOQUEADAS and chave not in self.jogo.musicas else "")
+            for chave, titulo in TRILHAS.items()
+        ]
+        self.jogo.menu(*opcoes, ("Silenciar música", partial(self.escolher_musica, "")),
+                       ("Voltar", self.esconderijo))
+
+    def escolher_musica(self, chave: str) -> None:
+        if chave in TRILHAS_BLOQUEADAS and chave not in self.jogo.musicas:
+            return
+        self.jogo.trilha_esconderijo = self.jogo.trilha = chave
+        self.menu_musicas()
 
     def santuario(self) -> None:
         self.jogo.local = "Santuário"
@@ -253,7 +292,19 @@ class Mundo:
         ]
         if not opcoes:
             opcoes.append(("Requer um item mágico e Centelha inédita", self.santuario, False))
-        self.jogo.menu(*opcoes, ("Voltar ao Esconderijo", self.esconderijo))
+        if self.p.mana_maxima < MAGIAS["Centelha"].custo_mana:
+            self.jogo.narrar("Centelha requer 8 de Mana por lançamento. Sua capacidade atual é "
+                             f"{self.p.mana_maxima}.", "aviso")
+        pode_meditar = self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0
+        self.jogo.menu(*opcoes, ("Meditar", self.meditar, pode_meditar, "Consome 1 Seda lunar"),
+                       ("Voltar ao Esconderijo", self.esconderijo))
+
+    def meditar(self) -> None:
+        if self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0:
+            self.p.mochila["Seda lunar"] -= 1
+            self.p.restaurar_mana(self.p.mana_maxima)
+            self.jogo.narrar("A seda se desfaz. Sua Mana foi restaurada.", "ganho")
+            self.santuario()
 
     def torneio(self, item: str) -> None:
         self.p.mochila[item] -= 1

@@ -15,6 +15,7 @@ class Evento:
     objetivo: bool = False
     enigma: tuple[str, ...] = ()
     solucao: str = ""
+    dificuldade: int = 0
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,8 @@ class Contrato:
     situacao: int
     evento: Evento
     recompensa: str = ""
+    faixa: int = 0
+    musica: str = ""
 
     @property
     def xp(self) -> int:
