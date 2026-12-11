@@ -493,6 +493,7 @@ class TesteJogo(unittest.TestCase):
         jogo.mundo.cidade.taverna()
         self.escolher(jogo, "História")
         self.escolher(jogo, "Conversar com o cozinheiro")
+        self.escolher(jogo, "Aproximar do acampamento")
         self.escolher(jogo, "Usar a passagem")
         jogo.sorteio.randint = lambda a, b: 20
         self.escolher(jogo, "Esperar o clarão")
@@ -562,6 +563,61 @@ class TesteJogo(unittest.TestCase):
                 self.resolver_expedicao(jogo)
                 self.assertGreater(jogo.personagem.xp, anterior)
                 self.assertEqual(jogo.personagem.ouro, 0)
+
+    def test_abertura_corta_uma_vez_e_dano_fatal_reinicia(self):
+        from balanceamento import AGILIDADE_ABERTURA, DANO_ABERTURA
+
+        jogo = Jogo(SorteioPrevisivel())
+        for _ in range(5):
+            self.assertTrue(jogo.escolher("1"))
+        p = jogo.personagem
+        p.atributos["AGI"] = AGILIDADE_ABERTURA - 1
+        self.escolher(jogo, "Avançar sem a tocha")
+        vida = p.vida
+        self.escolher(jogo, "Passar pela abertura")
+        self.escolher(jogo, "Voltar ao corredor")
+        self.escolher(jogo, "Passar pela abertura")
+        self.assertEqual(p.vida, vida - DANO_ABERTURA)
+
+        jogo.prologo.tentar_de_novo()
+        self.escolher(jogo, "Avançar sem a tocha")
+        p.vida = 1
+        self.escolher(jogo, "Passar pela abertura")
+        self.assertEqual((p.vida, jogo.mortes), (0, 1))
+        self.assertIsNone(jogo.combate)
+        self.escolher(jogo, "Tentar de novo")
+        self.assertEqual(p.vida, p.vida_maxima)
+        self.assertFalse(jogo.prologo.cortou_na_abertura)
+
+        p.vida = 1
+        self.escolher(jogo, "Avançar sem a tocha")
+        self.assertEqual((p.vida, jogo.mortes), (0, 2))
+        self.assertTrue(jogo.opcoes[0].texto.startswith("Tentar de novo"))
+
+    def test_brasao_opcional_persiste_e_muda_a_fala_do_cais(self):
+        for examinar in (False, True):
+            with self.subTest(examinar=examinar), TemporaryDirectory() as pasta:
+                jogo = Jogo(SorteioPrevisivel())
+                for _ in range(5):
+                    self.assertTrue(jogo.escolher("1"))
+                if examinar:
+                    self.escolher(jogo, "Examinar a parede")
+                jogo.prologo.escapar()
+                jogo.personagem.ganhar_xp(sum(xp_proximo(n) for n in range(1, 10)))
+                saves = Salvamento(Path(pasta))
+                saves.salvar(1, jogo)
+                novo = saves.carregar(1)
+                self.assertEqual(novo.prologo.viu_brasao, examinar)
+                novo.capitulo.iniciar()
+                texto = "Você reconhece o brasão" if examinar else "É a marca das caravanas"
+                self.assertIn(texto, novo.historico[-1])
+                self.escolher(novo, "Avançar ao entreposto")
+                self.escolher(novo, "Voltar ao cais")
+                self.escolher(novo, "Conversar com o barqueiro")
+                novo.personagem.ouro = 20
+                novo.capitulo.barqueiro()
+                self.escolher(novo, "Pagar 20")
+                self.assertFalse(any(o.texto.startswith("Voltar") for o in novo.opcoes))
 
     def test_d20_do_ataque_tem_criticos_equivalentes_e_queda(self):
         p = Personagem("Você")

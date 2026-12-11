@@ -306,25 +306,57 @@ class Cidade:
     def conversar_armeiro(self) -> None:
         self.jogo.menu(
             ("Tipos de dano", partial(
-                self.dica, "«Lâminas vencem pano acolchoado, pontas atravessam couro "
-                "e pancadas castigam placa. Confira a proteção antes de escolher a arma.»",
+                self.dica, "«Cada tipo de arma funciona melhor contra uma armadura: "
+            "lâminas cortam fácil o pano acolchoado, pontas atravessam o couro "
+            "e pancadas pesadas amassam a placa. Por isso, sempre vale olhar "
+            "o que o inimigo tá vestindo antes de escolher como atacar.»",
                 self.conversar_armeiro)),
             ("Preparar a expedição", partial(
-                self.dica, "«Na Floresta predomina couro. Nas cavernas, pano; na serra, placa. "
-                "Um guardião pode quebrar a regra.»", self.conversar_armeiro)),
+                self.dica, "«Cada região também tem seu padrão: na floresta você vai encontrar "
+    "mais inimigos usando couro; nas cavernas, pano; e na serra, placa. "
+    "Só não se acostume demais com isso, porque um guardião pode aparecer "
+    "vestindo algo diferente e quebrar essa lógica.»", self.conversar_armeiro)),
             ("Voltar ao Armeiro", self.armeiro),
         )
 
     def conversar_guilda(self) -> None:
         self.jogo.menu(
-            ("Contratos e calendário", partial(
-                self.dica, "«O quadro muda no início do mês. Um contrato aceito continua seu. "
-                "A recompensa sai quando você volta e entrega a prova.»", self.conversar_guilda)),
-            ("Preparar a travessia", partial(
-                self.dica, "«Uma corda abre outro caminho, mas pode ficar presa. "
-                "Na retirada, o saque provisório fica para trás.»", self.conversar_guilda)),
-            ("Pontos de atributo", partial(
-                self.dica, "«Cada nível inédito rende um ponto. Retomar terreno perdido "
-                "na derrota não rende um segundo prêmio.»", self.conversar_guilda)),
-            ("Voltar à Taverna", self.taverna),
+            (
+    "Contratos e calendário",
+    partial(
+        self.dica,
+        (
+            "«O quadro de contratos muda todo começo de mês, mas se você já pegou um "
+            "contrato, ele continua sendo seu. Só lembre que a recompensa "
+            "só sai quando você voltar e entregar a prova.»"
+        ),
+        self.conversar_guilda,
+    ),
+),
+(
+    "Preparar a travessia",
+    partial(
+        self.dica,
+        (
+            "«Levar uma corda ajuda a abrir novos caminhos, mas ela pode "
+            "ficar presa onde você usou. Além disso, fique atento: se "
+            "precisar recuar no meio da aventura, tudo o que você encontrou "
+            "fica pra trás.»"
+        ),
+        self.conversar_guilda,
+    ),
+),
+(
+    "Pontos de atributo",
+    partial(
+        self.dica,
+        (
+            "«Cada nível inédito que você alcançar vale um ponto de "
+            "atributo. Se você perder progresso e depois recuperar o mesmo "
+            "nível, não ganha ponto de novo.»"
+        ),
+        self.conversar_guilda,
+    ),
+),
+("Voltar à Taverna", self.taverna),
         )

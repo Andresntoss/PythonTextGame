@@ -94,6 +94,7 @@ class Salvamento:
         cidade = mundo.cidade
         return {
             "versao": VERSAO, "personagem": ficha, "local": jogo.local,
+            "viu_brasao": jogo.prologo.viu_brasao,
             "capitulo": jogo.capitulo.concluidos, "provas": jogo.capitulo.provas,
             "musicas": sorted(jogo.musicas), "trilha": jogo.trilha_esconderijo,
             "semanas": mundo.calendario.semanas,
@@ -162,6 +163,10 @@ class Salvamento:
         return p
 
     def restaurar(self, jogo: Jogo, dados: dict) -> None:
+        viu_brasao = dados.get("viu_brasao", False)
+        if type(viu_brasao) is not bool:
+            raise ValueError("Descoberta do brasão inválida.")
+        jogo.prologo.viu_brasao = viu_brasao
         jogo.personagem = self.validar_personagem(dict(dados["personagem"]))
         local = dados["local"]
         if local not in LOCAIS:
