@@ -287,8 +287,8 @@ class TesteJogo(unittest.TestCase):
         expedicao = jogo.mundo.expedicao
         p.vida = 30
         p.mochila["Bandagem"] = 4
-        self.assertIn("35", expedicao.curar())
-        self.assertEqual(p.vida, 65)
+        self.assertIn("45", expedicao.curar())
+        self.assertEqual(p.vida, 75)
         p.vida = 40
         expedicao.curar()
         expedicao.curar()
@@ -312,7 +312,7 @@ class TesteJogo(unittest.TestCase):
         alvo = criar_inimigo("Vigia", 1, 200, 0)
         jogo.iniciar_combate(alvo, lambda: None, jogo.mundo.morrer)
         self.escolher(jogo, "Usar Bandagem")
-        self.assertEqual(p.vida, 75)
+        self.assertEqual(p.vida, 85)
         self.assertEqual(p.mochila["Bandagem"], 0)
         self.assertEqual(p.furia, 25)
         self.assertIn("cura", jogo.sons)
