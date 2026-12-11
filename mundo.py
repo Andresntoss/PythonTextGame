@@ -236,6 +236,7 @@ class Mundo:
         self.jogo.narrar(f"Vida e estamina restauradas. Mana: +{self.p.mana - mana_anterior}. "
             f"Mantimentos {self.calendario.mantimentos}/{DESCANSOS_MENSAIS}.", "ganho")
         if self.calendario.ciclo != anterior:
+            self.cidade.atualizar_quadro()
             self.jogo.narrar("Começou um novo mês. O quadro da Guilda mudou.", "local")
         self.esconderijo()
 

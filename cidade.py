@@ -9,7 +9,7 @@ from balanceamento import (
 )
 from conteudo import Contrato
 from falas_bardo import FALAS_BARDO
-from guilda import chave_contrato, ofertas
+from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from itens import ITENS, dados_item
 from refino import oferta, sortear_pedido, tentar
 from personagem import Personagem
@@ -26,6 +26,8 @@ class Cidade:
         self.contrato: Contrato | None = None
         self.contrato_pronto = False
         self.ciclo_aceite = 0
+        self.ciclo_quadro = -1
+        self.quadro: list[str] = []
         self.ultima_semana_bardo = -1
         self.entregues: set[str] = set()
         self.pedido_refino: Counter[str] = Counter()
@@ -212,7 +214,18 @@ class Cidade:
             self.jogo.narrar(self.jogo.mundo.calendario.data, "local")
         self.menu_taverna()
 
+    def atualizar_quadro(self) -> None:
+        ciclo = self.jogo.mundo.calendario.ciclo
+        if self.ciclo_quadro == ciclo:
+            return
+        self.quadro = sortear_quadro(
+            self.jogo.sorteio, ciclo, self.entregues,
+            self.jogo.capitulo.concluidos > 0, self.contrato,
+        )
+        self.ciclo_quadro = ciclo
+
     def menu_taverna(self) -> None:
+        self.atualizar_quadro()
         if self.contrato:
             status = "pronto para entregar" if self.contrato_pronto else "em andamento"
             self.jogo.narrar(f"{self.contrato.nome} · {status}.")
@@ -222,11 +235,10 @@ class Cidade:
             ]
         else:
             opcoes = [
-                (f"{contrato.nome} · {regiao} · {contrato.ouro} ouro",
+                (f"{contrato.nome} · {regiao_contrato(contrato)} · {contrato.ouro} ouro",
                  partial(self.aceitar, contrato))
-                for regiao, contrato in ofertas(
-                    self.jogo.mundo.calendario.ciclo, self.entregues, self.jogo.capitulo.concluidos > 0
-                )
+                for contrato in map(CATALOGO.__getitem__, self.quadro)
+                if chave_contrato(contrato, self.ciclo_quadro) not in self.entregues
             ]
         semana = self.jogo.mundo.calendario.semanas
         disponivel = self.p.ouro >= PRECO_BARDO and semana != self.ultima_semana_bardo

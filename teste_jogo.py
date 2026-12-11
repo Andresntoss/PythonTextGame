@@ -24,6 +24,9 @@ class SorteioPrevisivel(Random):
     def choice(self, alternativas):
         return alternativas[0]
 
+    def sample(self, population, k):
+        return list(population[:k])
+
     def randint(self, a, b):
         return (a + b + 1) // 2
 
@@ -704,6 +707,36 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(chance_prova(expedicao.prova()[1]), 15)
         p.atributos["AGI"] = 4
         self.assertIsNone(expedicao.prova()[1])
+
+    def test_quadro_mensal_preserva_sorteio_e_contrato_ativo(self):
+        jogo = self.escapar()
+        cidade = jogo.mundo.cidade
+        cidade.taverna()
+        quadro = cidade.quadro.copy()
+        self.assertEqual(len(set(quadro)), 5)
+        cidade.taverna()
+        self.assertEqual(cidade.quadro, quadro)
+        self.escolher(jogo, quadro[0])
+        cidade.contrato_pronto = True
+        cidade.menu_taverna()
+        self.escolher(jogo, "Entregar contrato")
+        self.assertEqual(cidade.quadro, quadro)
+        self.assertFalse(any(o.texto.startswith(quadro[0]) for o in jogo.opcoes))
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            self.assertEqual(novo.mundo.cidade.quadro, quadro)
+            self.assertFalse(any(o.texto.startswith(quadro[0]) for o in novo.opcoes))
+        self.escolher(jogo, quadro[1])
+        calendario = jogo.mundo.calendario
+        for _ in range(4):
+            jogo.personagem.vida = 1
+            jogo.mundo.descansar()
+        self.assertEqual(cidade.contrato.nome, quadro[1])
+        self.assertEqual(cidade.ciclo_quadro, calendario.ciclo)
+        self.assertNotIn(quadro[1], cidade.quadro)
+        self.assertEqual(len(set(cidade.quadro)), 5)
 
     def test_morte_mantem_mana_e_capitulo(self):
         jogo = self.escapar()

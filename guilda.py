@@ -1,10 +1,13 @@
 """Ofertas únicas e emissões mensais de contratos recorrentes."""
 
 from dataclasses import replace
+from random import Random
 
 from conteudo import (
     CONTRATOS, CONTRATOS_ALTOS, CONTRATOS_INICIAIS, MISSOES_NOVAS, Contrato, Evento,
 )
+
+LIMITE_QUADRO = 5
 
 UNICOS = {contrato.nome for contrato in CONTRATOS_INICIAIS.values()}
 UNICOS.update(contrato.nome for lista in MISSOES_NOVAS.values() for contrato in lista)
@@ -55,6 +58,18 @@ def ofertas(ciclo: int, entregues: set[str], faixa_alta: bool = False) -> list[t
             if chave_contrato(contrato, ciclo) not in entregues:
                 quadro.append((regiao, contrato))
     return quadro
+
+
+def sortear_quadro(
+    sorteio: Random, ciclo: int, entregues: set[str], faixa_alta: bool,
+    ativo: Contrato | None,
+) -> list[str]:
+    """Escolhe até cinco nomes distintos dentre os contratos elegíveis."""
+    nomes = list(dict.fromkeys(
+        contrato.nome for _, contrato in ofertas(ciclo, entregues, faixa_alta)
+        if ativo is None or ativo.nome != contrato.nome
+    ))
+    return sorteio.sample(nomes, min(LIMITE_QUADRO, len(nomes)))
 
 
 def chave_contrato(contrato: Contrato, ciclo: int) -> str:

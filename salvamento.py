@@ -11,7 +11,7 @@ from balanceamento import (
     DESCANSOS_MENSAIS, FURIA_MAXIMA, MANA_BASE, MAX_FORRAGEIO,
 )
 from calendario import Calendario
-from guilda import CATALOGO
+from guilda import CATALOGO, LIMITE_QUADRO
 from itens import dados_item, espacos_ocupados
 from jogo import Jogo
 from personagem import Personagem, validar_nome
@@ -102,6 +102,7 @@ class Salvamento:
             "contrato": cidade.contrato.nome if cidade.contrato else None,
             "contrato_pronto": cidade.contrato_pronto,
             "ciclo_aceite": cidade.ciclo_aceite,
+            "ciclo_quadro": cidade.ciclo_quadro, "quadro": cidade.quadro.copy(),
             "entregues": sorted(cidade.entregues),
             "ultima_semana_bardo": cidade.ultima_semana_bardo,
             "pedido_refino": dict(cidade.pedido_refino),
@@ -192,6 +193,13 @@ class Salvamento:
         contrato = dados["contrato"]
         cidade.contrato = CATALOGO[contrato] if contrato is not None else None
         cidade.ciclo_aceite = inteiro(dados, "ciclo_aceite", 0, mundo.calendario.ciclo)
+        if "ciclo_quadro" in dados:
+            cidade.ciclo_quadro = inteiro(dados, "ciclo_quadro", -1, mundo.calendario.ciclo)
+            quadro = dados["quadro"]
+            nomes = conjunto_textos(quadro)
+            if len(quadro) > LIMITE_QUADRO or len(nomes) != len(quadro) or not nomes <= CATALOGO.keys():
+                raise ValueError("Quadro de contratos inválido.")
+            cidade.quadro = quadro.copy()
         cidade.ultima_semana_bardo = inteiro(dados, "ultima_semana_bardo", -1, semanas)
         cidade.entregues = conjunto_textos(dados["entregues"])
         cidade.contrato_pronto = dados["contrato_pronto"] is True and contrato is not None
