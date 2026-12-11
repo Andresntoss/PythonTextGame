@@ -24,7 +24,7 @@ def calcular_dano(
     dano = ESCALA_VIDA * (base + atacante.atributos[atributo] // 2)
     arma = dados_item(atacante.arma) if atacante.arma and not magia else None
     if arma and atacante.arma:
-        dano += separar_refino(atacante.arma)[1]
+        dano += 2 * separar_refino(atacante.arma)[1]
     armadura = alvo.tipo_protecao
     tipo = atacante.tipo_ataque if not magia else "—"
     vantagem = VANTAGENS.get(tipo, {}).get(armadura, 100)
