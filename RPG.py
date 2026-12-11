@@ -8,11 +8,33 @@ from tkinter.scrolledtext import ScrolledText
 
 from audio import Audio
 from dado_visual import PainelDado
-from itens import distribuir_pilhas
+from itens import dados_item, distribuir_pilhas
 from inimigos import RETRATOS
 from ficha_visual import Barra, Caracteristicas, mostrar_barras
 from jogo import Jogo
 from salvamento import SLOTS, Salvamento
+
+
+INTERVALO_ADVERSARIO_MS = 700
+CORES_RARIDADE = {
+    "Comum": "#f4f1eb",
+    "Incomum": "#8dbbff",
+    "Raro": "#ffd85e",
+}
+CORES_ROTULO_RARIDADE = {
+    "Comum": "#475569",
+    "Incomum": "#2254a3",
+    "Raro": "#765600",
+}
+
+TUTORIAL_COMBATE = (
+    "O inimigo anuncia no terminal o que pretende fazer. Leia o aviso antes de escolher "
+    "seu golpe. Depois da sua ação, ele responde.\n\n"
+    "Ataque fraco gasta 10 de Estamina e recupera 25, deixando um ganho líquido de até 15. "
+    "Defender gasta 35 e recupera 25, então você ainda perde 10.\n\n"
+    "Ataque forte e Investida gastam Estamina sem recuperar. Quando tiver menos de 10, "
+    "Recobrar o fôlego recupera até 25."
+)
 
 
 class Janela:
@@ -24,6 +46,7 @@ class Janela:
         self.mensagens = 0
         self.mortes_exibidas = jogo.mortes
         self.timer_flash: str | None = None
+        self.timer_adversario: str | None = None
         self.saves = saves or Salvamento()
         self.audio = Audio()
         self.retratos: dict[int, tk.PhotoImage] = {}
@@ -66,6 +89,7 @@ class Janela:
         for tag, cor in {
             "local": "#a7d4ff", "ganho": "#a6e4aa", "dano": "#ff9a83",
             "aviso": "#f5d38c", "poema": "#d6c7f1",
+            **CORES_RARIDADE,
         }.items():
             self.historico.tag_configure(tag, foreground=cor)
         quadro_acoes = ttk.Frame(terminal)
@@ -162,6 +186,10 @@ class Janela:
         saque.pack(fill="both", expand=True, pady=(12, 0))
         self.saque = ScrolledText(saque, height=4, width=18, state="disabled")
         self.saque.pack(fill="both", expand=True)
+        for campo in (self.itens, self.saque):
+            campo.config(background="#172120", foreground=CORES_RARIDADE["Comum"])
+            for raridade, cor in CORES_RARIDADE.items():
+                campo.tag_configure(raridade, foreground=cor)
 
     def pocao_segura(self) -> None:
         self.jogo.usar_pocao_segura()
@@ -227,6 +255,8 @@ class Janela:
 
         for botao in self.acoes.winfo_children():
             botao.destroy()
+        if self.jogo.vez_do_adversario:
+            ttk.Label(self.acoes, text="Vez do adversário…").pack(anchor="w")
         for numero, opcao in enumerate(self.jogo.opcoes, 1):
             estado = "normal" if opcao.habilitada and not self.jogo.prova_pendente else "disabled"
             linha = ttk.Frame(self.acoes)
@@ -237,7 +267,8 @@ class Janela:
             ).pack(side="left", fill="x", expand=True)
             if opcao.detalhe:
                 ttk.Label(linha, text=opcao.detalhe, wraplength=180,
-                          foreground="#435168").pack(side="right", padx=(6, 1))
+                          foreground=CORES_ROTULO_RARIDADE.get(opcao.raridade, "#435168")
+                          ).pack(side="right", padx=(6, 1))
         self.rolagem_acoes.yview_moveto(0)
 
         estado = "normal" if self.jogo.mundo.pode_navegar else "disabled"
@@ -253,6 +284,34 @@ class Janela:
         self.atualizar_inimigo()
         self.atualizar_personagem()
         self.painel_dado.atualizar()
+        if self.jogo.tutorial_combate_pendente:
+            self.mostrar_tutorial_combate()
+        if self.jogo.vez_do_adversario and self.timer_adversario is None:
+            self.timer_adversario = self.raiz.after(INTERVALO_ADVERSARIO_MS, self.responder_adversario)
+
+    def mostrar_tutorial_combate(self) -> None:
+        self.jogo.tutorial_combate_pendente = False
+        self.jogo.tutorial_combate_exibido = True
+        janela = tk.Toplevel(self.raiz)
+        janela.title("Antes do primeiro golpe")
+        janela.transient(self.raiz)
+        janela.resizable(False, False)
+        painel = ttk.Frame(janela, padding=18)
+        painel.pack(fill="both", expand=True)
+        ttk.Label(painel, text=TUTORIAL_COMBATE, wraplength=390,
+                  justify="left").pack(anchor="w")
+        botao = ttk.Button(painel, text="Entendi", command=janela.destroy)
+        botao.pack(anchor="e", pady=(12, 0))
+        janela.bind("<Return>", lambda _evento: janela.destroy())
+        janela.wait_visibility()
+        janela.grab_set()
+        botao.focus_set()
+        self.raiz.wait_window(janela)
+
+    def responder_adversario(self) -> None:
+        self.timer_adversario = None
+        self.jogo.avancar_resposta_adversario()
+        self.atualizar()
 
     def flash_morte(self) -> None:
         if self.timer_flash is not None:
@@ -321,26 +380,36 @@ class Janela:
         self.botao_pocao.config(state="normal" if self.jogo.pode_usar_pocao_segura else "disabled")
         self.carga.config(text=f"{len(pilhas)}/{p.capacidade} espaços")
         linhas = [
-            f"{pilha.nome} ×{pilha.total}/{pilha.limite}"
-            + (f" · {pilha.provisoria} provis." if pilha.provisoria else "")
+            (pilha.nome, f" ×{pilha.total}/{pilha.limite}"
+             + (f" · {pilha.provisoria} provis." if pilha.provisoria else ""))
             for pilha in pilhas
         ]
-        self.preencher(self.itens, "\n".join(linhas) or "Vazia")
-        provisoria = "—"
-        if expedicao:
-            provisoria = (
-                f"Etapa {expedicao.etapa + 1}/{len(expedicao.eventos)} · {expedicao.xp} XP\n"
-                + self.listar_itens(expedicao.saques)
-            )
-        self.preencher(self.saque, provisoria)
+        self.preencher_inventario(self.itens, linhas)
+        linhas_saque = [
+            (nome, f" ×{quantidade}") for nome, quantidade in expedicao.saques.items()
+            if quantidade > 0
+        ] if expedicao else []
+        cabecalho = (
+            f"Etapa {expedicao.etapa + 1}/{len(expedicao.eventos)} · {expedicao.xp} XP\n"
+            if expedicao else ""
+        )
+        self.preencher_inventario(self.saque, linhas_saque, cabecalho)
         if self.detalhes is not None:
             self.atualizar_detalhes()
 
     @staticmethod
-    def listar_itens(itens: dict[str, int]) -> str:
-        return "\n".join(
-            f"{nome} ×{n}" for nome, n in itens.items() if n > 0
-        ) or "Vazia"
+    def preencher_inventario(
+        campo: ScrolledText, linhas: list[tuple[str, str]], cabecalho: str = ""
+    ) -> None:
+        campo.config(state="normal")
+        campo.delete("1.0", "end")
+        campo.insert("end", cabecalho)
+        if not linhas:
+            campo.insert("end", "Vazia")
+        for nome, quantidade in linhas:
+            raridade = dados_item(nome).raridade
+            campo.insert("end", f"{nome}{quantidade} [{raridade}]\n", raridade)
+        campo.config(state="disabled")
 
     def abrir_salvar(self) -> None:
         if not self.jogo.pode_salvar:
@@ -386,6 +455,8 @@ class Janela:
         self.raiz.after(250, self.monitorar_audio)
 
     def fechar(self) -> None:
+        if self.timer_adversario is not None:
+            self.raiz.after_cancel(self.timer_adversario)
         self.audio.fechar()
         self.raiz.destroy()
 

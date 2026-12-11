@@ -79,6 +79,7 @@ class TesteJogo(unittest.TestCase):
                          "Recobrar", "Golpe especial"):
                 if any(o.habilitada and o.texto.startswith(nome) for o in jogo.opcoes):
                     self.escolher(jogo, nome)
+                    jogo.responder_adversario()
                     break
         self.fail("O combate não terminou")
 
@@ -164,7 +165,7 @@ class TesteJogo(unittest.TestCase):
         self.escolher(jogo, "Confirmar")
         self.assertEqual(jogo.personagem.vida, vida)
         self.assertEqual(jogo.personagem.xp, 0)
-        self.assertFalse(jogo.personagem.mochila["Erva rara"])
+        self.assertFalse(jogo.personagem.mochila["Erva simples"])
 
     def test_forrageio_compartilhado_e_venda(self):
         jogo = self.escapar()
@@ -263,7 +264,7 @@ class TesteJogo(unittest.TestCase):
         alvo.armadura = "Peitoral de placa"
         self.assertEqual(calcular_dano(p, alvo, "Ataque forte", False), 32)
         self.assertEqual(calcular_dano(p, alvo, "Ataque forte", True), 8)
-        p.mochila.update({"Corda": 1, "Erva rara": 1, "Lança": 1})
+        p.mochila.update({"Corda": 1, "Erva simples": 1, "Lança": 1})
         self.assertFalse(p.pode_carregar("Pelagem", Counter({"Fibra": 1})))
         self.assertTrue(p.pode_carregar("Corda", Counter({"Fibra": 1})))
 
@@ -410,6 +411,7 @@ class TesteJogo(unittest.TestCase):
         jogo.iniciar_combate(alvo, lambda: None, jogo.mundo.morrer)
         estamina = p.estamina
         self.escolher(jogo, "Centelha")
+        jogo.responder_adversario()
         self.assertEqual((p.mana, p.estamina), (0, estamina))
         self.assertEqual(alvo.vida, 400 - 10 * (6 + p.atributos["INT"] // 2))
         for _ in range(3):
@@ -865,6 +867,111 @@ class TesteJogo(unittest.TestCase):
         self.assertIn("passou de 41", jogo.historico[-1])
         self.escolher(jogo, "Voltar ao Mercado")
         self.assertFalse(estalo.visivel)
+
+    def test_combate_publica_acao_antes_da_resposta_e_vence_sem_pausa(self):
+        jogo = Jogo(SorteioPrevisivel())
+        jogo.personagem.tornar_adulto()
+        alvo = criar_inimigo("Oponente", 1, 300, 0)
+        vitorias = []
+        jogo.iniciar_combate(alvo, lambda: vitorias.append(True), lambda: None)
+        self.assertTrue(jogo.tutorial_combate_pendente)
+        jogo.tutorial_combate_pendente = False
+        jogo.tutorial_combate_exibido = True
+        inicio = len(jogo.historico)
+        vida = jogo.personagem.vida
+
+        self.escolher(jogo, "Ataque fraco")
+        self.assertLess(alvo.vida, 300)
+        self.assertEqual(jogo.personagem.vida, vida)
+        self.assertTrue(jogo.vez_do_adversario)
+        self.assertFalse(jogo.opcoes)
+        self.assertFalse(any("Oponente: Ataque" in linha for linha in jogo.historico[inicio:]))
+        self.assertEqual(len(jogo.dados_combate), 1)
+
+        jogo.responder_adversario()
+        self.assertLess(jogo.personagem.vida, vida)
+        self.assertEqual(len(jogo.dados_combate), 2)
+        self.assertFalse(jogo.vez_do_adversario)
+        self.assertEqual(jogo.historico[-1], jogo.combate.intencao)
+
+        alvo.vida = 1
+        self.escolher(jogo, "Ataque fraco")
+        self.assertIsNone(jogo.combate)
+        self.assertEqual(vitorias, [True])
+        self.assertFalse(jogo.vez_do_adversario)
+
+        jogo.iniciar_combate(alvo, lambda: None, lambda: None)
+        self.assertFalse(jogo.tutorial_combate_pendente)
+
+    def test_achado_mostra_raridade_antes_de_descartar(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.capacidade = 1
+        p.mochila = Counter({"Fragmento arcano": 1})
+        jogo.mundo.oferecer_achado("Cristal bruto", lambda: None)
+        pegar, descartar = jogo.opcoes[:2]
+        self.assertFalse(pegar.habilitada)
+        self.assertEqual((pegar.raridade, pegar.detalhe), ("Incomum", "Incomum"))
+        self.assertEqual((descartar.raridade, descartar.detalhe), ("Raro", "Raro"))
+        self.assertIn("Fragmento arcano", descartar.texto)
+        self.assertIn("Cristal bruto [Incomum]", jogo.historico[-2])
+
+    def test_adversario_revela_dado_queda_dano_e_furia_em_etapas(self):
+        jogo = self.escapar()
+        alvo = criar_inimigo("Chefe dos bandidos", 20, 330, 8, "Machado", "Colete de couro")
+        jogo.personagem.furia = 75
+        vida = jogo.personagem.vida
+        jogo.iniciar_combate(alvo, lambda: None, jogo.mundo.morrer)
+        jogo.combate.acao_prevista = "Ataque forte"
+        jogo.sorteio.randint = lambda a, b: 1
+        self.escolher(jogo, "Defender")
+        self.assertIn("Você: Defender.", jogo.historico[-1])
+        esperado = (
+            "Chefe dos bandidos: Ataque forte.",
+            "Chefe dos bandidos · d20 de ataque: 1.",
+            "Chefe dos bandidos perde o equilíbrio e cai.",
+            "Você perde ",
+            "Fúria cheia. Golpe especial pronto!",
+        )
+        for indice, prefixo in enumerate(esperado):
+            inicio = len(jogo.historico)
+            jogo.avancar_resposta_adversario()
+            self.assertTrue(jogo.historico[inicio].startswith(prefixo))
+            self.assertEqual(len(jogo.historico) - inicio, 1 if indice < 4 else 2)
+            if indice < 3:
+                self.assertEqual(jogo.personagem.vida, vida)
+            self.assertEqual(alvo.caido, indice >= 2)
+            self.assertEqual(jogo.personagem.furia, 75 if indice < 4 else 100)
+        self.assertEqual(jogo.dados_combate[0], ("Chefe dos bandidos", 1))
+        self.assertLess(jogo.personagem.vida, vida)
+        self.assertEqual(jogo.historico[-1], "Chefe dos bandidos tenta se levantar.")
+        self.assertFalse(jogo.vez_do_adversario)
+        self.assertTrue(jogo.opcoes)
+
+    def test_precos_do_mercado_e_conversao_da_erva_rara(self):
+        from itens import TABELAS_FORRAGEIO
+
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.capacidade = 8
+        p.mochila.update({"Erva simples": 1, "Pedra lisa": 1, "Cogumelo raro": 1})
+        cidade = jogo.mundo.cidade
+        cidade.loja(False, True)
+        for total, nome in enumerate(("Erva simples", "Pedra lisa", "Cogumelo raro"), 1):
+            self.escolher(jogo, f"Vender {nome} · 2 ouro")
+            self.assertEqual(p.ouro, total * 2)
+        for regiao, esperado in (
+            ("Floresta", "Erva simples"), ("Montanha", "Pedra lisa"),
+            ("Caverna", "Cogumelo raro"),
+        ):
+            itens = Counter(TABELAS_FORRAGEIO[regiao])
+            self.assertEqual(itens.most_common(1)[0][0], esperado)
+            self.assertIn("Fibra", itens)
+        ficha = Salvamento.exportar(jogo)["personagem"]
+        ficha["mochila"].update({"Erva rara": 2, "Cogumelo raro": 1})
+        carregado = Salvamento.validar_personagem(ficha)
+        self.assertEqual(carregado.mochila["Cogumelo raro"], 3)
+        self.assertNotIn("Erva rara", carregado.mochila)
 
     def test_morte_mantem_mana_e_capitulo(self):
         jogo = self.escapar()

@@ -1,0 +1,464 @@
+--- a/RPG.py
++++ b/RPG.py
+@@ -9,5 +9,5 @@
+ from audio import Audio
+ from dado_visual import PainelDado
+-from itens import distribuir_pilhas
++from itens import dados_item, distribuir_pilhas
+ from inimigos import RETRATOS
+ from ficha_visual import Barra, Caracteristicas, mostrar_barras
+@@ -16,4 +16,26 @@
+ 
+ 
++INTERVALO_ADVERSARIO_MS = 1000
++CORES_RARIDADE = {
++    "Comum": "#f4f1eb",
++    "Incomum": "#8dbbff",
++    "Raro": "#ffd85e",
++}
++CORES_ROTULO_RARIDADE = {
++    "Comum": "#475569",
++    "Incomum": "#2254a3",
++    "Raro": "#765600",
++}
++
++TUTORIAL_COMBATE = (
++    "O inimigo anuncia no terminal o que pretende fazer. Leia o aviso antes de escolher "
++    "seu golpe. Depois da sua ação, ele responde.\n\n"
++    "Ataque fraco gasta 10 de Estamina e recupera 25, deixando um ganho líquido de até 15. "
++    "Defender gasta 35 e recupera 25, então você ainda perde 10.\n\n"
++    "Ataque forte e Investida gastam Estamina sem recuperar. Quando tiver menos de 10, "
++    "Recobrar o fôlego recupera até 25."
++)
++
++
+ class Janela:
+     """Exibe o estado e encaminha ações ao jogo."""
+@@ -25,4 +47,5 @@
+         self.mortes_exibidas = jogo.mortes
+         self.timer_flash: str | None = None
++        self.timer_adversario: str | None = None
+         self.saves = saves or Salvamento()
+         self.audio = Audio()
+@@ -67,4 +90,5 @@
+             "local": "#a7d4ff", "ganho": "#a6e4aa", "dano": "#ff9a83",
+             "aviso": "#f5d38c", "poema": "#d6c7f1",
++            **CORES_RARIDADE,
+         }.items():
+             self.historico.tag_configure(tag, foreground=cor)
+@@ -163,4 +187,8 @@
+         self.saque = ScrolledText(saque, height=4, width=18, state="disabled")
+         self.saque.pack(fill="both", expand=True)
++        for campo in (self.itens, self.saque):
++            campo.config(background="#172120", foreground=CORES_RARIDADE["Comum"])
++            for raridade, cor in CORES_RARIDADE.items():
++                campo.tag_configure(raridade, foreground=cor)
+ 
+     def pocao_segura(self) -> None:
+@@ -228,4 +256,6 @@
+         for botao in self.acoes.winfo_children():
+             botao.destroy()
++        if self.jogo.vez_do_adversario:
++            ttk.Label(self.acoes, text="Vez do adversário…").pack(anchor="w")
+         for numero, opcao in enumerate(self.jogo.opcoes, 1):
+             estado = "normal" if opcao.habilitada and not self.jogo.prova_pendente else "disabled"
+@@ -238,5 +268,6 @@
+             if opcao.detalhe:
+                 ttk.Label(linha, text=opcao.detalhe, wraplength=180,
+-                          foreground="#435168").pack(side="right", padx=(6, 1))
++                          foreground=CORES_ROTULO_RARIDADE.get(opcao.raridade, "#435168")
++                          ).pack(side="right", padx=(6, 1))
+         self.rolagem_acoes.yview_moveto(0)
+ 
+@@ -254,4 +285,32 @@
+         self.atualizar_personagem()
+         self.painel_dado.atualizar()
++        if self.jogo.tutorial_combate_pendente:
++            self.mostrar_tutorial_combate()
++        if self.jogo.vez_do_adversario and self.timer_adversario is None:
++            self.timer_adversario = self.raiz.after(INTERVALO_ADVERSARIO_MS, self.responder_adversario)
++
++    def mostrar_tutorial_combate(self) -> None:
++        self.jogo.tutorial_combate_pendente = False
++        self.jogo.tutorial_combate_exibido = True
++        janela = tk.Toplevel(self.raiz)
++        janela.title("Antes do primeiro golpe")
++        janela.transient(self.raiz)
++        janela.resizable(False, False)
++        painel = ttk.Frame(janela, padding=18)
++        painel.pack(fill="both", expand=True)
++        ttk.Label(painel, text=TUTORIAL_COMBATE, wraplength=390,
++                  justify="left").pack(anchor="w")
++        botao = ttk.Button(painel, text="Entendi", command=janela.destroy)
++        botao.pack(anchor="e", pady=(12, 0))
++        janela.bind("<Return>", lambda _evento: janela.destroy())
++        janela.wait_visibility()
++        janela.grab_set()
++        botao.focus_set()
++        self.raiz.wait_window(janela)
++
++    def responder_adversario(self) -> None:
++        self.timer_adversario = None
++        self.jogo.responder_adversario()
++        self.atualizar()
+ 
+     def flash_morte(self) -> None:
+@@ -322,24 +381,34 @@
+         self.carga.config(text=f"{len(pilhas)}/{p.capacidade} espaços")
+         linhas = [
+-            f"{pilha.nome} ×{pilha.total}/{pilha.limite}"
+-            + (f" · {pilha.provisoria} provis." if pilha.provisoria else "")
++            (pilha.nome, f" ×{pilha.total}/{pilha.limite}"
++             + (f" · {pilha.provisoria} provis." if pilha.provisoria else ""))
+             for pilha in pilhas
+         ]
+-        self.preencher(self.itens, "\n".join(linhas) or "Vazia")
+-        provisoria = "—"
+-        if expedicao:
+-            provisoria = (
+-                f"Etapa {expedicao.etapa + 1}/{len(expedicao.eventos)} · {expedicao.xp} XP\n"
+-                + self.listar_itens(expedicao.saques)
+-            )
+-        self.preencher(self.saque, provisoria)
++        self.preencher_inventario(self.itens, linhas)
++        linhas_saque = [
++            (nome, f" ×{quantidade}") for nome, quantidade in expedicao.saques.items()
++            if quantidade > 0
++        ] if expedicao else []
++        cabecalho = (
++            f"Etapa {expedicao.etapa + 1}/{len(expedicao.eventos)} · {expedicao.xp} XP\n"
++            if expedicao else ""
++        )
++        self.preencher_inventario(self.saque, linhas_saque, cabecalho)
+         if self.detalhes is not None:
+             self.atualizar_detalhes()
+ 
+     @staticmethod
+-    def listar_itens(itens: dict[str, int]) -> str:
+-        return "\n".join(
+-            f"{nome} ×{n}" for nome, n in itens.items() if n > 0
+-        ) or "Vazia"
++    def preencher_inventario(
++        campo: ScrolledText, linhas: list[tuple[str, str]], cabecalho: str = ""
++    ) -> None:
++        campo.config(state="normal")
++        campo.delete("1.0", "end")
++        campo.insert("end", cabecalho)
++        if not linhas:
++            campo.insert("end", "Vazia")
++        for nome, quantidade in linhas:
++            raridade = dados_item(nome).raridade
++            campo.insert("end", f"{nome}{quantidade} [{raridade}]\n", raridade)
++        campo.config(state="disabled")
+ 
+     def abrir_salvar(self) -> None:
+@@ -387,4 +456,6 @@
+ 
+     def fechar(self) -> None:
++        if self.timer_adversario is not None:
++            self.raiz.after_cancel(self.timer_adversario)
+         self.audio.fechar()
+         self.raiz.destroy()
+--- a/cidade.py
++++ b/cidade.py
+@@ -124,5 +124,6 @@
+             verbo = "Vender" if vendendo else "Comprar"
+             opcoes.append((f"{verbo} {nome} · {valor} ouro",
+-                           partial(self.negociar, nome, valor, equipamento, vendendo)))
++                           partial(self.negociar, nome, valor, equipamento, vendendo),
++                           True, item.raridade, item.raridade))
+         self.jogo.menu(*opcoes, ("Voltar", voltar))
+ 
+@@ -143,5 +144,6 @@
+     def equipar(self) -> None:
+         opcoes = [
+-            (nome, partial(self.trocar_equipamento, nome))
++            (nome, partial(self.trocar_equipamento, nome), True,
++             dados_item(nome).raridade, dados_item(nome).raridade)
+             for nome, quantidade in self.p.mochila.items()
+             if quantidade and dados_item(nome).categoria in ("arma", "armadura")
+--- a/combate.py
++++ b/combate.py
+@@ -48,4 +48,5 @@
+         self.veneno = 0
+         self.acao_prevista = self.escolher_inimigo()
++        self.acao_jogador_pendente: str | None = None
+ 
+     @property
+@@ -78,21 +79,34 @@
+ 
+     def rodada(self, acao: str) -> list[str]:
++        """Resolve os dois turnos sem pausas para uso fora da interface."""
++        mensagens = self.vez_do_jogador(acao)
++        if mensagens:
++            mensagens.extend(self.vez_do_adversario())
++        return mensagens
++
++    def vez_do_jogador(self, acao: str) -> list[str]:
++        if (self.acao_jogador_pendente is not None or not self.jogador.vida
++                or not self.inimigo.vida or not dict(self.opcoes()).get(acao, False)):
++            return []
+         self.efeitos.clear()
+         self.rolagens.clear()
+-        if not self.jogador.vida or not self.inimigo.vida:
+-            return []
+-        if not dict(self.opcoes()).get(acao, False):
+-            return []
+-        resposta = self.acao_prevista
+         mensagens = self.aplicar_veneno()
+         if not self.inimigo.vida:
+             return mensagens
+-        mensagens.extend(self.executar(self.jogador, self.inimigo, acao, resposta))
++        mensagens.extend(self.executar(self.jogador, self.inimigo, acao, self.acao_prevista))
+         if self.inimigo.vida:
+-            mensagens.extend(
+-                self.executar(self.inimigo, self.jogador, resposta, acao)
+-            )
++            self.acao_jogador_pendente = acao
++        else:
++            self.veu = max(0, self.veu - 1)
++        return mensagens
++
++    def vez_do_adversario(self) -> list[str]:
++        acao = self.acao_jogador_pendente
++        if acao is None:
++            return []
++        self.acao_jogador_pendente = None
++        mensagens = self.executar(self.inimigo, self.jogador, self.acao_prevista, acao)
+         self.veu = max(0, self.veu - 1)
+-        if self.jogador.vida and self.inimigo.vida:
++        if self.jogador.vida:
+             self.acao_prevista = self.escolher_inimigo()
+         return mensagens
+--- a/itens.py
++++ b/itens.py
+@@ -17,4 +17,5 @@
+     bonus: int = 0
+     magico: bool = False
++    raridade: str = "Comum"
+ 
+ 
+@@ -40,10 +41,10 @@
+     "Erva simples": Item("vendável", 2, pilha=5),
+     "Pedra lisa": Item("vendável", 2, pilha=5),
+-    "Erva rara": Item("vendável", 8, pilha=5),
++    "Erva rara": Item("vendável", 8, pilha=5, raridade="Incomum"),
+     "Pelagem": Item("vendável", 10, pilha=5),
+     "Minério": Item("vendável", 10, pilha=5),
+     "Cristal bruto": Item("vendável", 12, pilha=5),
+-    "Seda lunar": Item("material", 14, pilha=5),
+-    "Fragmento arcano": Item("material", 14, pilha=5, magico=True),
++    "Seda lunar": Item("material", 14, pilha=5, raridade="Raro"),
++    "Fragmento arcano": Item("material", 14, pilha=5, magico=True, raridade="Raro"),
+ }
+ 
+--- a/jogo.py
++++ b/jogo.py
+@@ -24,4 +24,5 @@
+     habilitada: bool = True
+     detalhe: str = ""
++    raridade: str = ""
+ 
+ 
+@@ -50,4 +51,6 @@
+         self.opcoes: list[Opcao] = []
+         self.combate: Combate | None = None
++        self.tutorial_combate_pendente = False
++        self.tutorial_combate_exibido = False
+         self.ao_vencer: Callable[[], None] | None = None
+         self.ao_morrer: Callable[[], None] | None = None
+@@ -134,4 +137,6 @@
+         self.dados_combate = ()
+         self.ao_vencer, self.ao_morrer, self.ao_fugir = vencer, morrer, fugir
++        if not self.mundo.liberado and not self.tutorial_combate_exibido:
++            self.tutorial_combate_pendente = True
+         self.narrar(f"Combate contra {inimigo.nome}.", "local")
+         self.anunciar_intencao()
+@@ -143,5 +148,5 @@
+ 
+     def menu_combate(self) -> None:
+-        if self.combate is None:
++        if self.combate is None or self.vez_do_adversario:
+             return
+         opcoes = []
+@@ -204,4 +209,6 @@
+ 
+     def usar_cura(self, nome: str, voltar: Callable[[], None]) -> None:
++        if self.vez_do_adversario:
++            return
+         reserva, saque = self.reserva_curas()
+         mensagem = self.aplicar_cura(nome, reserva, saque)
+@@ -216,4 +223,8 @@
+         )
+ 
++    @property
++    def vez_do_adversario(self) -> bool:
++        return self.combate is not None and self.combate.acao_jogador_pendente is not None
++
+     def turno(self, nome: str) -> None:
+         combate = self.combate
+@@ -222,21 +233,40 @@
+         vida_inimigo = combate.inimigo.vida
+         estamina = self.personagem.estamina
+-        mensagens = combate.rodada(nome)
++        mensagens = combate.vez_do_jogador(nome)
+         if not mensagens:
+             return
+-        self.resultado_dado = None
+-        self.dados_combate = tuple(combate.rolagens)
+         self.rodada += 1
+         self.narrar(f"Rodada {self.rodada}", "local")
++        self.narrar_turno(combate, mensagens)
++        self.prologo.dica_combate(nome, combate.inimigo, vida_inimigo - combate.inimigo.vida, estamina)
++        if self.vez_do_adversario:
++            self.menu()
++        else:
++            self.finalizar_combate()
++
++    def responder_adversario(self) -> None:
++        combate = self.combate
++        if combate is None or not self.vez_do_adversario:
++            return
++        efeitos_jogador = len(combate.efeitos)
++        self.narrar_turno(combate, combate.vez_do_adversario(), efeitos_jogador)
++        if not self.personagem.vida:
++            self.finalizar_combate()
++            return
++        self.anunciar_intencao()
++        self.menu_combate()
++
++    def narrar_turno(
++        self, combate: Combate, mensagens: list[str], inicio_efeitos: int = 0,
++    ) -> None:
++        self.resultado_dado = None
++        self.dados_combate = tuple(combate.rolagens)
+         for mensagem in mensagens:
+             cor = "dano" if " de vida." in mensagem and " perde " in mensagem else ""
+             self.narrar(mensagem, cor)
+-        for efeito in combate.efeitos:
++        for efeito in combate.efeitos[inicio_efeitos:]:
+             self.som(efeito)
+-        self.prologo.dica_combate(nome, combate.inimigo, vida_inimigo - combate.inimigo.vida, estamina)
+-        if self.personagem.vida and combate.inimigo.vida:
+-            self.anunciar_intencao()
+-            self.menu_combate()
+-            return
++
++    def finalizar_combate(self) -> None:
+         destino = self.ao_vencer if self.personagem.vida else self.ao_morrer
+         self.encerrar_combate()
+@@ -260,4 +290,6 @@
+ 
+     def usar_pocao(self, voltar=None) -> None:
++        if self.vez_do_adversario:
++            return
+         reserva, saque = self.reserva_pocoes()
+         if not reserva.disponivel(self.personagem, saque):
+--- a/mundo.py
++++ b/mundo.py
+@@ -15,5 +15,5 @@
+ from guilda import pertence_regiao
+ from expedicao import Expedicao
+-from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, distribuir_pilhas
++from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, dados_item, distribuir_pilhas
+ from personagem import Personagem
+ from guardioes import CUSTO_TORNEIO, GUARDIOES
+@@ -51,5 +51,5 @@
+     def pode_navegar(self) -> bool:
+         return (
+-            self.liberado and self.expedicao is None
++            self.liberado and self.expedicao is None and self.jogo.combate is None
+             and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
+             and not self.cidade.estalo.ativo and self.jogo.prova_pendente is None
+@@ -135,5 +135,6 @@
+     ) -> None:
+         self.ocupado = True
+-        self.jogo.narrar(f"Você encontra: {item}.", "ganho")
++        raridade = dados_item(item).raridade
++        self.jogo.narrar(f"Você encontra: {item} [{raridade}].", raridade)
+         self.menu_achado(item, continuar, saque)
+ 
+@@ -142,5 +143,7 @@
+     ) -> None:
+         cabe = self.p.pode_carregar(item, saque)
+-        opcoes = [("Pegar " + item, partial(self.pegar, item, continuar, saque), cabe)]
++        raridade = dados_item(item).raridade
++        opcoes = [("Pegar " + item, partial(self.pegar, item, continuar, saque), cabe,
++                   raridade, raridade)]
+         if not cabe:
+             self.jogo.narrar("Sem espaço. Você pode liberar um espaço ou deixar o achado.")
+@@ -148,5 +151,6 @@
+                 (f"Descartar {pilha.nome} ×{pilha.total}"
+                  + (f" ({pilha.provisoria} provis.)" if pilha.provisoria else ""),
+-                 partial(self.descartar, pilha, item, continuar, saque))
++                 partial(self.descartar, pilha, item, continuar, saque), True,
++                 dados_item(pilha.nome).raridade, dados_item(pilha.nome).raridade)
+                 for pilha in distribuir_pilhas(self.p.mochila, saque)
+             )
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -80,4 +80,5 @@
+                 if any(o.habilitada and o.texto.startswith(nome) for o in jogo.opcoes):
+                     self.escolher(jogo, nome)
++                    jogo.responder_adversario()
+                     break
+         self.fail("O combate não terminou")
+@@ -411,4 +412,5 @@
+         estamina = p.estamina
+         self.escolher(jogo, "Centelha")
++        jogo.responder_adversario()
+         self.assertEqual((p.mana, p.estamina), (0, estamina))
+         self.assertEqual(alvo.vida, 400 - 10 * (6 + p.atributos["INT"] // 2))
+@@ -867,4 +869,52 @@
+         self.assertFalse(estalo.visivel)
+ 
++    def test_combate_publica_acao_antes_da_resposta_e_vence_sem_pausa(self):
++        jogo = Jogo(SorteioPrevisivel())
++        jogo.personagem.tornar_adulto()
++        alvo = criar_inimigo("Oponente", 1, 300, 0)
++        vitorias = []
++        jogo.iniciar_combate(alvo, lambda: vitorias.append(True), lambda: None)
++        self.assertTrue(jogo.tutorial_combate_pendente)
++        jogo.tutorial_combate_pendente = False
++        jogo.tutorial_combate_exibido = True
++        inicio = len(jogo.historico)
++        vida = jogo.personagem.vida
++
++        self.escolher(jogo, "Ataque fraco")
++        self.assertLess(alvo.vida, 300)
++        self.assertEqual(jogo.personagem.vida, vida)
++        self.assertTrue(jogo.vez_do_adversario)
++        self.assertFalse(jogo.opcoes)
++        self.assertFalse(any("Oponente: Ataque" in linha for linha in jogo.historico[inicio:]))
++        self.assertEqual(len(jogo.dados_combate), 1)
++
++        jogo.responder_adversario()
++        self.assertLess(jogo.personagem.vida, vida)
++        self.assertEqual(len(jogo.dados_combate), 2)
++        self.assertFalse(jogo.vez_do_adversario)
++        self.assertEqual(jogo.historico[-1], jogo.combate.intencao)
++
++        alvo.vida = 1
++        self.escolher(jogo, "Ataque fraco")
++        self.assertIsNone(jogo.combate)
++        self.assertEqual(vitorias, [True])
++        self.assertFalse(jogo.vez_do_adversario)
++
++        jogo.iniciar_combate(alvo, lambda: None, lambda: None)
++        self.assertFalse(jogo.tutorial_combate_pendente)
++
++    def test_achado_mostra_raridade_antes_de_descartar(self):
++        jogo = self.escapar()
++        p = jogo.personagem
++        p.capacidade = 1
++        p.mochila = Counter({"Fragmento arcano": 1})
++        jogo.mundo.oferecer_achado("Cristal bruto", lambda: None)
++        pegar, descartar = jogo.opcoes[:2]
++        self.assertFalse(pegar.habilitada)
++        self.assertEqual((pegar.raridade, pegar.detalhe), ("Comum", "Comum"))
++        self.assertEqual((descartar.raridade, descartar.detalhe), ("Raro", "Raro"))
++        self.assertIn("Fragmento arcano", descartar.texto)
++        self.assertIn("Cristal bruto [Comum]", jogo.historico[-2])
++
+     def test_morte_mantem_mana_e_capitulo(self):
+         jogo = self.escapar()

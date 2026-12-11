@@ -15,7 +15,7 @@ CONTRATOS_INICIAIS = {
     "Floresta": Contrato(
         "Encontrar o coletor", 1, 18, 0,
         Evento("O coletor está ferido na margem e pede uma bandagem.",
-               ("Erva rara",), item="Bandagem", objetivo=True),
+               ("Erva simples",), item="Bandagem", objetivo=True),
         "Seda lunar",
     ),
     "Montanha": Contrato(
@@ -37,7 +37,7 @@ CONTRATOS = {
         Contrato(
             "Investigar o acampamento", 2, 22, 1,
             Evento("O diário da caravana ainda está sobre uma caixa.",
-                   ("Erva rara",), "INT", objetivo=True),
+                   ("Erva simples",), "INT", objetivo=True),
         ),
     ),
     "Montanha": (
@@ -73,13 +73,13 @@ EXTENSOES = {
     "Floresta": (
         (
             Evento("A cheia arrancou as tábuas. Agora só as longarinas ligam as margens.",
-                   ("Erva rara",), "AGI", dificuldade=1),
+                   ("Erva simples",), "AGI", dificuldade=1),
             Evento("Silvas cobrem a estrada. Uma vala antiga contorna a raiz exposta.",
                    ("Fibra",), "DES"),
         ),
         (
             Evento("Um caçador deixou marcas sob a casca. Interprete a trilha de retorno.",
-                   ("Erva rara",), "INT"),
+                   ("Erva simples",), "INT"),
             Evento("Você pisa perto de uma toca. A fera da mata corta a retirada.",
                    ("Pelagem",), inimigo="Fera da mata"),
         ),
@@ -127,10 +127,10 @@ MISSOES_NOVAS = {
     "Floresta": (
         missao("Ecos do lar", 3, 26, 0,
                "Uma carta molhada espera sob a pedra que marca o antigo lar.",
-               "Erva rara", "DES", musica="echoes"),
+               "Erva simples", "DES", musica="echoes"),
         missao("O viveiro de amieiros", 4, 25, 0,
                "A Guilda precisa localizar o viveiro que a cheia isolou.",
-               "Erva rara", "INT"),
+               "Erva simples", "INT"),
     ),
     "Montanha": (
         missao("O caminho dos bravos", 5, 28, 1,
@@ -151,7 +151,7 @@ CONTRATOS_ALTOS = {
     "Floresta": (
         missao("As estacas da cheia", 12, 38, 0,
                "Confira quais estacas ainda resistem à subida do riacho.",
-               "Erva rara", "DES", faixa=1),
+               "Erva simples", "DES", faixa=1),
         missao("O livro do mateiro", 18, 44, 2,
                "Uma bolsa de pele guarda o livro de rotas de um mateiro.",
                "Pelagem", "INT", faixa=1),

@@ -16,7 +16,7 @@ ALTERNATIVAS = {
         "Inspecionar os marcos da mata", 2,
         Evento("Pegadas apagam os marcos da trilha. Ache o último sinal da "
                "Guilda antes que a mata feche o caminho.",
-               ("Erva rara",), "INT", objetivo=True),
+               ("Erva simples",), "INT", objetivo=True),
     ),
     "Montanha": (
         "Vistoriar a ponte do posto", 0,

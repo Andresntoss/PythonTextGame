@@ -9,9 +9,9 @@ SITUACOES = (
             Evento("Inscrições marcam a primeira bifurcação.",
                    ("Cristal bruto",), "INT"),
             Evento("Um túnel baixo evita os escombros.",
-                   ("Cristal bruto",), "VIT"),
+                   ("Cristal bruto", "Cogumelo raro"), "VIT"),
             Evento("Um arco rachado exige passo leve sobre as lajes soltas.",
-                   ("Cristal bruto",), "AGI"),
+                   ("Cristal bruto", "Cogumelo raro"), "AGI"),
         ),
         (
             Evento("O encaixe de uma alavanca ainda funciona.",
@@ -41,7 +41,7 @@ SITUACOES = (
             Evento("Uma gota cai em algum lugar abaixo. O eco volta por uma fenda estreita entre as pedras.",
                    ("Cristal bruto",), "INT"),
             Evento("Uma rampa úmida leva à gruta.",
-                   ("Cristal bruto",), "AGI"),
+                   ("Cristal bruto", "Cogumelo raro"), "AGI"),
             Evento("O ar frio carrega um som metálico vindo do fundo.",
                    ("Cristal bruto",), "SOR"),
         ),
@@ -64,7 +64,7 @@ SITUACOES = (
             Evento("Um guardião toma forma no fundo da gruta.",
                    ("Cristal bruto",), inimigo="Guardião dos ecos"),
             Evento("Um desnível escorregadio obriga a saltar entre rochas molhadas.",
-                   ("Cristal bruto",), "AGI"),
+                   ("Cristal bruto", "Cogumelo raro"), "AGI"),
         ),
     ),
     Situacao(
@@ -133,7 +133,7 @@ SITUACOES = (
         "O tributo da cisterna",
         (
             Evento("O som de água corrente guia seus passos pela galeria úmida.",
-                   ("Cristal bruto",), "SOR"),
+                   ("Cristal bruto", "Cogumelo raro"), "SOR"),
             Evento("Degraus alagados exigem firmeza para não escorregar.",
                    ("Cristal bruto",), "AGI"),
             Evento("Canais escavados na rocha levam a um reservatório antigo.",
@@ -145,7 +145,7 @@ SITUACOES = (
             Evento("Um registro hidráulico precisa ser girado com precisão.",
                    ("Cristal bruto",), "DES"),
             Evento("A água gelada cobra resistência até o outro lado.",
-                   ("Cristal bruto",), "VIT"),
+                   ("Cristal bruto", "Cogumelo raro"), "VIT"),
         ),
         (
             Evento(

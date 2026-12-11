@@ -82,7 +82,7 @@ SITUACOES = (
                     "A instrução riscada na madeira diz: 'Escolha o que o viajante deixa "
                     "para trás sem precisar tirar nada da mochila.'"
                 ),
-                saque=("Erva rara", "Fibra"),
+                saque=("Pedra lisa", "Fibra"),
                 atributo="DES",
                 enigma=("Pegadas", "Corda", "Moedas"),
                 solucao="Pegadas",
@@ -118,7 +118,7 @@ SITUACOES = (
                     "O dono deixou um bilhete: 'Nas flores, recolhem para mim. "
                     "Em casas de seis lados, guardam-me para o inverno.'"
                 ),
-                saque=("Erva rara",),
+                saque=("Cogumelo raro",),
                 atributo="INT",
                 enigma=("Orvalho", "Resina", "Mel"),
                 solucao="Mel",
@@ -154,7 +154,7 @@ SITUACOES = (
                     "Debaixo de folhas úmidas, você encontra a pista do guia: "
                     "'Procure a parte da árvore que bebe sem ter boca e que vive longe do sol.'"
                 ),
-                saque=("Fibra", "Erva rara"),
+                saque=("Fibra", "Pedra lisa"),
                 atributo="INT",
                 enigma=("Folha", "Raiz", "Galho"),
                 solucao="Raiz",

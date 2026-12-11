@@ -23,6 +23,7 @@ class Opcao:
     executar: Callable[[], None]
     habilitada: bool = True
     detalhe: str = ""
+    raridade: str = ""
 
 
 class Jogo:
@@ -49,6 +50,8 @@ class Jogo:
         self.dados_combate: tuple[tuple[str, int], ...] = ()
         self.opcoes: list[Opcao] = []
         self.combate: Combate | None = None
+        self.tutorial_combate_pendente = False
+        self.tutorial_combate_exibido = False
         self.ao_vencer: Callable[[], None] | None = None
         self.ao_morrer: Callable[[], None] | None = None
         self.ao_fugir: Callable[[], None] | None = None
@@ -133,6 +136,8 @@ class Jogo:
         self.rodada = 0
         self.dados_combate = ()
         self.ao_vencer, self.ao_morrer, self.ao_fugir = vencer, morrer, fugir
+        if not self.mundo.liberado and not self.tutorial_combate_exibido:
+            self.tutorial_combate_pendente = True
         self.narrar(f"Combate contra {inimigo.nome}.", "local")
         self.anunciar_intencao()
         self.menu_combate()
@@ -142,7 +147,7 @@ class Jogo:
             self.narrar(self.combate.intencao, "aviso")
 
     def menu_combate(self) -> None:
-        if self.combate is None:
+        if self.combate is None or self.vez_do_adversario:
             return
         opcoes = []
         for nome, habilitada in self.combate.opcoes():
@@ -203,6 +208,8 @@ class Jogo:
         return f"{nome} recupera {ganho} de vida."
 
     def usar_cura(self, nome: str, voltar: Callable[[], None]) -> None:
+        if self.vez_do_adversario:
+            return
         reserva, saque = self.reserva_curas()
         mensagem = self.aplicar_cura(nome, reserva, saque)
         if mensagem:
@@ -215,29 +222,64 @@ class Jogo:
             Curas().disponivel(self.personagem, nome) for nome in CURAS
         )
 
+    @property
+    def vez_do_adversario(self) -> bool:
+        return self.combate is not None and self.combate.acao_jogador_pendente is not None
+
     def turno(self, nome: str) -> None:
         combate = self.combate
         if combate is None:
             return
         vida_inimigo = combate.inimigo.vida
         estamina = self.personagem.estamina
-        mensagens = combate.rodada(nome)
+        mensagens = combate.vez_do_jogador(nome)
         if not mensagens:
             return
-        self.resultado_dado = None
-        self.dados_combate = tuple(combate.rolagens)
         self.rodada += 1
         self.narrar(f"Rodada {self.rodada}", "local")
+        self.narrar_turno(combate, mensagens)
+        self.prologo.dica_combate(nome, combate.inimigo, vida_inimigo - combate.inimigo.vida, estamina)
+        if self.vez_do_adversario:
+            self.menu()
+        else:
+            self.finalizar_combate()
+
+    def responder_adversario(self) -> None:
+        """Resolve a resposta sem esperar, para quem chama o jogo fora da janela."""
+        while self.vez_do_adversario:
+            self.avancar_resposta_adversario()
+
+    def avancar_resposta_adversario(self) -> None:
+        combate = self.combate
+        if combate is None or not self.vez_do_adversario:
+            return
+        efeitos_anteriores = len(combate.efeitos)
+        rolagens_anteriores = len(combate.rolagens)
+        mensagem = combate.avancar_adversario()
+        if len(combate.rolagens) > rolagens_anteriores:
+            self.som("dado")
+        self.narrar_turno(combate, [mensagem], efeitos_anteriores)
+        if self.vez_do_adversario:
+            return
+        if not self.personagem.vida:
+            self.finalizar_combate()
+            return
+        self.anunciar_intencao()
+        self.menu_combate()
+
+    def narrar_turno(
+        self, combate: Combate, mensagens: list[str], inicio_efeitos: int = 0,
+    ) -> None:
+        self.resultado_dado = None
+        rolagens = reversed(combate.rolagens) if combate.dado_inimigo_exibido else combate.rolagens
+        self.dados_combate = tuple(rolagens)
         for mensagem in mensagens:
             cor = "dano" if " de vida." in mensagem and " perde " in mensagem else ""
             self.narrar(mensagem, cor)
-        for efeito in combate.efeitos:
+        for efeito in combate.efeitos[inicio_efeitos:]:
             self.som(efeito)
-        self.prologo.dica_combate(nome, combate.inimigo, vida_inimigo - combate.inimigo.vida, estamina)
-        if self.personagem.vida and combate.inimigo.vida:
-            self.anunciar_intencao()
-            self.menu_combate()
-            return
+
+    def finalizar_combate(self) -> None:
         destino = self.ao_vencer if self.personagem.vida else self.ao_morrer
         self.encerrar_combate()
         if destino:
@@ -259,6 +301,8 @@ class Jogo:
         )
 
     def usar_pocao(self, voltar=None) -> None:
+        if self.vez_do_adversario:
+            return
         reserva, saque = self.reserva_pocoes()
         if not reserva.disponivel(self.personagem, saque):
             return

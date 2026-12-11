@@ -7,17 +7,17 @@ SITUACOES = (
         "A cheia do riacho",
         (
             Evento("O riacho engoliu a trilha. Um tronco escuro, ainda coberto de musgo, faz as vezes de ponte.",
-                   ("Erva rara",), "AGI"),
+                   ("Erva simples",), "AGI"),
             Evento("A margem baixa ainda oferece passagem.",
                    ("Fibra",), "DES"),
             Evento("A água turva encobre raízes que servem de apoio.",
-                   ("Erva rara",), "FOR"),
+                   ("Erva simples",), "FOR"),
         ),
         (
             Evento("Uma bolsa ficou presa nas raízes.",
-                   ("Erva rara",), "DES"),
+                   ("Erva simples",), "DES"),
             Evento("Uma corda aparece enrolada num galho.",
-                   ("Erva rara",), item="Corda"),
+                   ("Erva simples",), item="Corda"),
             Evento("Um galho baixo se estende sobre a correnteza.",
                    ("Fibra",), "AGI"),
         ),
@@ -25,16 +25,16 @@ SITUACOES = (
             Evento("A água fechou o caminho de volta. Um lobo encharcado guarda o único barranco seco.",
                    ("Pelagem",), inimigo="Lobo acuado"),
             Evento("A correnteza empurra um baú contra a comporta. A trilha continua atrás dela.",
-                   ("Erva rara",), "FOR"),
+                   ("Erva simples",), "FOR"),
             Evento("Pedras lisas formam um passo curto sob a névoa da água.",
-                   ("Erva rara",), "SOR"),
+                   ("Erva simples",), "SOR"),
         ),
     ),
     Situacao(
         "O acampamento abandonado",
         (
             Evento("Uma coluna de fumaça sobe atrás das árvores.",
-                   ("Erva rara",), "INT"),
+                   ("Erva simples",), "INT"),
             Evento("Pegadas de carroça entram na mata.",
                    ("Fibra",), "SOR"),
             Evento("Restos de cerca quebrada marcam a borda da clareira.",
@@ -42,15 +42,15 @@ SITUACOES = (
         ),
         (
             Evento("O diário da caravana está úmido. Na última página, alguém marcou um depósito com carvão.",
-                   ("Erva rara",), "INT"),
+                   ("Erva simples",), "INT"),
             Evento("Um animal ronda as provisões deixadas para trás.",
                    ("Pelagem",), inimigo="Javali"),
             Evento("Uma lona rasgada esconde uma caixa de ferramentas.",
-                   ("Erva rara",), "DES"),
+                   ("Erva simples",), "DES"),
         ),
         (
             Evento("Uma grade bloqueia a saída do depósito.",
-                   ("Erva rara",), "FOR"),
+                   ("Erva simples",), "FOR"),
             Evento("Um predador ocupa a clareira.",
                    ("Pelagem",), inimigo="Lince da clareira"),
             Evento("Um emaranhado de cipós toma conta da trilha de saída.",
@@ -61,15 +61,15 @@ SITUACOES = (
         "O rastro na mata",
         (
             Evento("Pegadas profundas cortam a trilha.",
-                   ("Erva rara",), "INT"),
+                   ("Erva simples",), "INT"),
             Evento("Uma árvore subida revela uma trilha lateral.",
                    ("Fibra",), "AGI"),
             Evento("A névoa baixa entre os troncos esconde o rumo exato.",
-                   ("Erva rara",), "SOR"),
+                   ("Erva simples",), "SOR"),
         ),
         (
             Evento("Um arbusto de folhas prateadas cresce na encosta.",
-                   ("Erva rara",), "DES"),
+                   ("Erva simples",), "DES"),
             Evento("Um javali protege o caminho do vale.",
                    ("Pelagem",), inimigo="Javali do vale"),
             Evento("Uma encosta íngreme exige fôlego firme na subida.",
@@ -77,11 +77,11 @@ SITUACOES = (
         ),
         (
             Evento("Você precisa cruzar o território sem chamar atenção.",
-                   ("Erva rara",), "AGI"),
+                   ("Erva simples",), "AGI"),
             Evento("Uma fera vigia a saída.",
                    ("Pelagem",), inimigo="Fera da mata"),
             Evento("Um tronco oco forma uma passagem estreita no fim do trecho.",
-                   ("Erva rara",), "DES"),
+                   ("Erva simples",), "DES"),
         ),
     ),
     Situacao(
@@ -90,7 +90,7 @@ SITUACOES = (
             Evento("Uma trilha estreita contorna uma cerca de estacas tortas.",
                    ("Fibra",), "AGI"),
             Evento("Marcas de machado indicam onde a mata foi aberta.",
-                   ("Erva rara",), "INT"),
+                   ("Erva simples",), "INT"),
             Evento("O mato alto esconde um desnível próximo à cerca.",
                    ("Fibra",), "SOR"),
         ),
@@ -100,7 +100,7 @@ SITUACOES = (
             Evento("Um feixe de fibras secas ficou preso na cerca.",
                    ("Fibra",), "DES"),
             Evento("Um tronco caído atravessa o caminho de forma pesada.",
-                   ("Erva rara",), "FOR"),
+                   ("Erva simples",), "FOR"),
         ),
         (
             Evento(
@@ -109,7 +109,7 @@ SITUACOES = (
                     "A instrução riscada na madeira diz: 'Escolha o que o viajante deixa "
                     "para trás sem precisar tirar nada da mochila.'"
                 ),
-                saque=("Erva rara", "Fibra"),
+                saque=("Erva simples", "Fibra"),
                 atributo="DES",
                 enigma=("Pegadas", "Corda", "Moedas"),
                 solucao="Pegadas",
@@ -124,12 +124,12 @@ SITUACOES = (
         "O armário dos enxames",
         (
             Evento("Um zumbido constante ecoa entre as árvores mais altas.",
-                   ("Erva rara",), "INT",
+                   ("Erva simples",), "INT",
                    uso_tocha="Usar a fumaça da tocha para afastar o enxame"),
             Evento("O chão coberto de flores caídas torna o passo escorregadio.",
                    ("Fibra",), "AGI"),
             Evento("Um cheiro doce e forte paira sobre a clareira.",
-                   ("Erva rara",), "SOR"),
+                   ("Erva simples",), "SOR"),
         ),
         (
             Evento("Um enxame furioso defende um ninho pendurado no tronco.",
@@ -137,7 +137,7 @@ SITUACOES = (
             Evento("Uma caixa de coleta está presa por um pino fino.",
                    ("Fibra", "Tocha"), "DES"),
             Evento("O calor abafado sob a copa pesa a cada passo.",
-                   ("Erva rara",), "VIT"),
+                   ("Erva simples",), "VIT"),
         ),
         (
             Evento(
@@ -146,7 +146,7 @@ SITUACOES = (
                     "O dono deixou um bilhete: 'Nas flores, recolhem para mim. "
                     "Em casas de seis lados, guardam-me para o inverno.'"
                 ),
-                saque=("Erva rara",),
+                saque=("Erva simples",),
                 atributo="INT",
                 enigma=("Orvalho", "Resina", "Mel"),
                 solucao="Mel",
@@ -163,7 +163,7 @@ SITUACOES = (
             Evento("Camadas espessas de folhas mortas cobrem o chão da mata.",
                    ("Fibra",), "INT"),
             Evento("Um trecho lamacento exige equilíbrio entre raízes.",
-                   ("Erva rara",), "AGI"),
+                   ("Erva simples",), "AGI"),
             Evento("Uma fresta entre troncos mostra um clarão distante.",
                    ("Fibra",), "SOR"),
         ),
@@ -171,7 +171,7 @@ SITUACOES = (
             Evento("Uma criatura rasteja por baixo das folhas acumuladas.",
                    ("Pelagem",), inimigo="Víbora da mata"),
             Evento("Um entalhe discreto aponta para a próxima marca.",
-                   ("Erva rara",), "DES"),
+                   ("Erva simples",), "DES"),
             Evento("O solo fofo afunda sob o peso de quem passa.",
                    ("Fibra",), "VIT"),
         ),
@@ -182,7 +182,7 @@ SITUACOES = (
                     "Debaixo de folhas úmidas, você encontra a pista do guia: "
                     "'Procure a parte da árvore que bebe sem ter boca e que vive longe do sol.'"
                 ),
-                saque=("Fibra", "Erva rara"),
+                saque=("Fibra", "Erva simples"),
                 atributo="INT",
                 enigma=("Folha", "Raiz", "Galho"),
                 solucao="Raiz",
@@ -190,18 +190,18 @@ SITUACOES = (
             Evento("Um guardião de casca espessa se ergue junto ao marco.",
                    ("Pelagem",), inimigo="Ente jovem"),
             Evento("Um galho retorcido tranca a passagem estreita adiante.",
-                   ("Erva rara",), "FOR"),
+                   ("Erva simples",), "FOR"),
         ),
     ),
     Situacao(
         "A clareira das sombras",
         (
             Evento("A copa fechada deixa a clareira em penumbra quase total.",
-                   ("Erva rara",), "SOR"),
+                   ("Erva simples",), "SOR"),
             Evento("Apenas estreitas faixas de luz tocam o solo da clareira.",
                    ("Fibra",), "AGI"),
             Evento("Padrões estranhos riscam a casca das árvores ao redor.",
-                   ("Erva rara",), "INT"),
+                   ("Erva simples",), "INT"),
         ),
         (
             Evento("Uma silhueta silenciosa se move entre as árvores da borda.",
@@ -209,7 +209,7 @@ SITUACOES = (
             Evento("Um laço antigo ficou armado junto a uma moita.",
                    ("Fibra",), "DES"),
             Evento("O ar frio da sombra exige resistência para atravessar.",
-                   ("Erva rara",), "VIT"),
+                   ("Erva simples",), "VIT"),
         ),
         (
             Evento("Uma criatura de olhos brilhantes espreita a saída da clareira.",
@@ -217,7 +217,7 @@ SITUACOES = (
             Evento("Uma pedra caída bloqueia o estreito entre as árvores.",
                    ("Fibra",), "FOR"),
             Evento("Apenas um caminho firme segue além das sombras.",
-                   ("Erva rara",), "AGI"),
+                   ("Erva simples",), "AGI"),
         ),
     ),
 )

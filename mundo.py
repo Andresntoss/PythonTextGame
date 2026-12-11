@@ -14,7 +14,7 @@ from cidade import Cidade
 from conteudo import SITUACOES, Contrato
 from guilda import pertence_regiao
 from expedicao import Expedicao
-from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, distribuir_pilhas
+from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, dados_item, distribuir_pilhas
 from personagem import Personagem
 from guardioes import CUSTO_TORNEIO, GUARDIOES
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
@@ -50,7 +50,7 @@ class Mundo:
     @property
     def pode_navegar(self) -> bool:
         return (
-            self.liberado and self.expedicao is None
+            self.liberado and self.expedicao is None and self.jogo.combate is None
             and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
             and not self.cidade.estalo.ativo and self.jogo.prova_pendente is None
         )
@@ -134,20 +134,24 @@ class Mundo:
         saque: Counter[str] | None = None
     ) -> None:
         self.ocupado = True
-        self.jogo.narrar(f"Você encontra: {item}.", "ganho")
+        raridade = dados_item(item).raridade
+        self.jogo.narrar(f"Você encontra: {item} [{raridade}].", raridade)
         self.menu_achado(item, continuar, saque)
 
     def menu_achado(
         self, item: str, continuar: Callable[[], None], saque: Counter[str] | None
     ) -> None:
         cabe = self.p.pode_carregar(item, saque)
-        opcoes = [("Pegar " + item, partial(self.pegar, item, continuar, saque), cabe)]
+        raridade = dados_item(item).raridade
+        opcoes = [("Pegar " + item, partial(self.pegar, item, continuar, saque), cabe,
+                   raridade, raridade)]
         if not cabe:
             self.jogo.narrar("Sem espaço. Você pode liberar um espaço ou deixar o achado.")
             opcoes.extend(
                 (f"Descartar {pilha.nome} ×{pilha.total}"
                  + (f" ({pilha.provisoria} provis.)" if pilha.provisoria else ""),
-                 partial(self.descartar, pilha, item, continuar, saque))
+                 partial(self.descartar, pilha, item, continuar, saque), True,
+                 dados_item(pilha.nome).raridade, dados_item(pilha.nome).raridade)
                 for pilha in distribuir_pilhas(self.p.mochila, saque)
             )
         self.jogo.menu(*opcoes, ("Deixar", partial(self.finalizar_achado, continuar)))

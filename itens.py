@@ -16,6 +16,7 @@ class Item:
     golpe: str = ""
     bonus: int = 0
     magico: bool = False
+    raridade: str = "Comum"
 
 
 ITENS = {
@@ -37,14 +38,14 @@ ITENS = {
     "Poção de cura": Item("consumível", PRECO_POCAO_CURA, pilha=5),
     "Poção de mana": Item("consumível", PRECO_POCAO_MANA, pilha=5),
     "Fibra": Item("vendável", 2, pilha=5),
-    "Erva simples": Item("vendável", 2, pilha=5),
-    "Pedra lisa": Item("vendável", 2, pilha=5),
-    "Erva rara": Item("vendável", 8, pilha=5),
-    "Pelagem": Item("vendável", 10, pilha=5),
-    "Minério": Item("vendável", 10, pilha=5),
-    "Cristal bruto": Item("vendável", 12, pilha=5),
-    "Seda lunar": Item("material", 14, pilha=5),
-    "Fragmento arcano": Item("material", 14, pilha=5, magico=True),
+    "Erva simples": Item("vendável", 4, pilha=5),
+    "Pedra lisa": Item("vendável", 4, pilha=5),
+    "Cogumelo raro": Item("vendável", 4, pilha=5),
+    "Pelagem": Item("vendável", 10, pilha=5, raridade="Incomum"),
+    "Minério": Item("vendável", 10, pilha=5, raridade="Incomum"),
+    "Cristal bruto": Item("vendável", 12, pilha=5, raridade="Incomum"),
+    "Seda lunar": Item("material", 14, pilha=5, raridade="Raro"),
+    "Fragmento arcano": Item("material", 14, pilha=5, magico=True, raridade="Raro"),
 }
 
 def separar_refino(nome: str) -> tuple[str, int]:
@@ -64,9 +65,21 @@ def dados_item(nome: str) -> Item:
 
 
 TABELAS_FORRAGEIO = {
-    "Floresta": ("Erva simples", "Fibra"),
-    "Montanha": ("Pedra lisa", "Fibra"),
-    "Caverna": ("Pedra lisa", "Erva simples"),
+    "Floresta": (
+        ("Erva simples",) * 9
+        + ("Fibra",) * 5
+        + ("Cogumelo raro",) * 6
+    ),
+    "Montanha": (
+        ("Pedra lisa",) * 9
+        + ("Fibra",) * 5
+        + ("Erva simples",) * 6
+    ),
+    "Caverna": (
+        ("Pedra lisa",) * 6
+        + ("Cogumelo raro",) * 9
+        + ("Fibra",) * 5
+    ),
 }
 
 

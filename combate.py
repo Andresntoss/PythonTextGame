@@ -1,5 +1,6 @@
 """Resolve rodadas com estamina compartilhada e Fúria exclusiva do jogador."""
 
+from collections.abc import Iterator
 from random import Random
 
 from balanceamento import (
@@ -47,6 +48,9 @@ class Combate:
         self.veu = 0
         self.veneno = 0
         self.acao_prevista = self.escolher_inimigo()
+        self.acao_jogador_pendente: str | None = None
+        self.passos_adversario: Iterator[tuple[str, bool]] | None = None
+        self.dado_inimigo_exibido = False
 
     @property
     def intencao(self) -> str:
@@ -77,25 +81,53 @@ class Combate:
         return self.sorteio.choice(pagaveis) if pagaveis else "Recobrar o fôlego"
 
     def rodada(self, acao: str) -> list[str]:
+        """Resolve os dois turnos sem pausas para uso fora da interface."""
+        mensagens = self.vez_do_jogador(acao)
+        if mensagens:
+            mensagens.extend(self.vez_do_adversario())
+        return mensagens
+
+    def vez_do_jogador(self, acao: str) -> list[str]:
+        if (self.acao_jogador_pendente is not None or not self.jogador.vida
+                or not self.inimigo.vida or not dict(self.opcoes()).get(acao, False)):
+            return []
         self.efeitos.clear()
         self.rolagens.clear()
-        if not self.jogador.vida or not self.inimigo.vida:
-            return []
-        if not dict(self.opcoes()).get(acao, False):
-            return []
-        resposta = self.acao_prevista
+        self.dado_inimigo_exibido = False
         mensagens = self.aplicar_veneno()
         if not self.inimigo.vida:
             return mensagens
-        mensagens.extend(self.executar(self.jogador, self.inimigo, acao, resposta))
+        mensagens.extend(self.executar(self.jogador, self.inimigo, acao, self.acao_prevista))
         if self.inimigo.vida:
-            mensagens.extend(
-                self.executar(self.inimigo, self.jogador, resposta, acao)
-            )
-        self.veu = max(0, self.veu - 1)
-        if self.jogador.vida and self.inimigo.vida:
-            self.acao_prevista = self.escolher_inimigo()
+            self.acao_jogador_pendente = acao
+        else:
+            self.veu = max(0, self.veu - 1)
         return mensagens
+
+    def vez_do_adversario(self) -> list[str]:
+        mensagens = []
+        while self.acao_jogador_pendente is not None:
+            mensagens.append(self.avancar_adversario())
+        return mensagens
+
+    def avancar_adversario(self) -> str:
+        """Executa uma etapa e mantém a rodada aberta até a última mensagem."""
+        acao = self.acao_jogador_pendente
+        if acao is None:
+            return ""
+        if self.passos_adversario is None:
+            self.passos_adversario = self.passos_acao(
+                self.inimigo, self.jogador, self.acao_prevista, acao,
+            )
+        mensagem, ultimo = next(self.passos_adversario)
+        if ultimo:
+            self.passos_adversario.close()
+            self.passos_adversario = None
+            self.acao_jogador_pendente = None
+            self.veu = max(0, self.veu - 1)
+            if self.jogador.vida:
+                self.acao_prevista = self.escolher_inimigo()
+        return mensagem
 
     def aplicar_veneno(self) -> list[str]:
         if not self.veneno:
@@ -107,49 +139,73 @@ class Combate:
     def executar(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
     ) -> list[str]:
+        return [mensagem for mensagem, _ in self.passos_acao(ator, alvo, acao, resposta)]
+
+    def passos_acao(
+        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
+    ) -> Iterator[tuple[str, bool]]:
+        """Produz mensagens e aplica seus efeitos na ordem em que são exibidos."""
         if ator.caido:
             ator.caido = False
-            return [f"{ator.nome} gasta o turno se levantando."]
+            yield f"{ator.nome} gasta o turno se levantando.", True
+            return
 
         if acao in MAGIAS and isinstance(ator, Personagem):
             magia = MAGIAS[acao]
             ator.mana -= magia.custo_mana
             if acao == "Véu":
                 self.veu = magia.turnos
-                return ["O Véu reduz o dano recebido em 25% por três rodadas."]
-            if acao == "Veneno":
+                yield "O Véu reduz o dano recebido em 25% por três rodadas.", True
+            elif acao == "Veneno":
                 self.veneno = magia.turnos
-                return [f"{alvo.nome} foi envenenado por três rodadas."]
-            return [f"{ator.nome}: {acao}.", *self.atacar(ator, alvo, acao, resposta)]
+                yield f"{alvo.nome} foi envenenado por três rodadas.", True
+            else:
+                yield f"{ator.nome}: {acao}.", False
+                yield from self.passos_ataque(ator, alvo, acao, resposta)
+            return
 
         custo, base, recupera = ACOES_COMBATE[acao]
         ator.estamina -= custo
-        mensagens = [f"{ator.nome}: {acao}."]
-        if base:
-            mensagens.extend(self.atacar(ator, alvo, acao, resposta))
-        if recupera:
-            ator.estamina = min(
-                ator.estamina_maxima, ator.estamina + RECUPERACAO_ESTAMINA
-            )
-        return mensagens
+        if not base:
+            if recupera:
+                self.recuperar_folego(ator)
+            yield f"{ator.nome}: {acao}.", True
+            return
+        yield f"{ator.nome}: {acao}.", False
+        for mensagem, ultimo in self.passos_ataque(ator, alvo, acao, resposta):
+            if ultimo and recupera:
+                self.recuperar_folego(ator)
+            yield mensagem, ultimo
+
+    @staticmethod
+    def recuperar_folego(ator: Combatente) -> None:
+        ator.estamina = min(ator.estamina_maxima, ator.estamina + RECUPERACAO_ESTAMINA)
 
     def atacar(
-        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
+        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
     ) -> list[str]:
+        return [mensagem for mensagem, _ in self.passos_ataque(ator, alvo, acao, resposta)]
+
+    def passos_ataque(
+        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
+    ) -> Iterator[tuple[str, bool]]:
         if acao == "Golpe especial":
             self.jogador.furia = 0
         dado = self.sorteio.randint(1, 20)
         self.rolagens.append((ator.nome, dado))
-        mensagens = [f"{ator.nome} · d20 de ataque: {dado}."]
+        if ator is self.inimigo:
+            self.dado_inimigo_exibido = True
+        yield f"{ator.nome} · d20 de ataque: {dado}.", False
         if dado == 1:
             ator.caido = True
-            mensagens.append(f"{ator.nome} perde o equilíbrio e cai.")
+            yield f"{ator.nome} perde o equilíbrio e cai.", False
         # A esquiva ocorre antes dos efeitos de acerto.
         if alvo is self.jogador and self.sorteio.randrange(1000) < chance_esquiva(
             alvo.atributos["AGI"]
         ):
             self.efeitos.append("esquiva")
-            return [*mensagens, f"{alvo.nome} esquiva do golpe."]
+            yield f"{alvo.nome} esquiva do golpe.", True
+            return
         dano = calcular_dano(ator, alvo, acao, resposta == "Defender")
         critico = dado == 20 or (
             2 <= dado <= 19 and ator is self.jogador
@@ -167,16 +223,20 @@ class Combate:
         efeito = "critico" if critico else "defesa" if resposta == "Defender" else "ataque"
         self.efeitos.append(efeito)
         dano = alvo.sofrer_dano(dano)
-        mensagens.append(f"{'Crítico! ' if critico else ''}{alvo.nome} perde {dano} de vida.")
+        furia_cheia = False
         if alvo is self.jogador and dano:
             furia_anterior = self.jogador.furia
-            self.jogador.furia = min(
-                FURIA_MAXIMA, self.jogador.furia + FURIA_POR_GOLPE
-            )
-            if furia_anterior < FURIA_MAXIMA <= self.jogador.furia:
-                self.efeitos.append("furia")
-                mensagens.append("Fúria cheia. Golpe especial pronto!")
-        if alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR:
+            nova_furia = min(FURIA_MAXIMA, furia_anterior + FURIA_POR_GOLPE)
+            furia_cheia = furia_anterior < FURIA_MAXIMA <= nova_furia
+            if not furia_cheia:
+                self.jogador.furia = nova_furia
+        derrubou = bool(alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR)
+        prefixo = "Crítico! " if critico else ""
+        yield f"{prefixo}{alvo.nome} perde {dano} de vida.", not (furia_cheia or derrubou)
+        if furia_cheia:
+            self.jogador.furia = FURIA_MAXIMA
+            self.efeitos.append("furia")
+            yield "Fúria cheia. Golpe especial pronto!", not derrubou
+        if derrubou:
             alvo.caido = True
-            mensagens.append(f"{alvo.nome} cai no chão.")
-        return mensagens
+            yield f"{alvo.nome} cai no chão.", True

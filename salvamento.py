@@ -130,12 +130,15 @@ class Salvamento:
             for nome, n in mochila.items()
         ):
             raise ValueError("Mochila inválida.")
+        mochila = Counter(mochila)
+        if "Erva rara" in mochila:
+            mochila["Cogumelo raro"] += mochila.pop("Erva rara")
         try:
             for nome in mochila:
                 dados_item(nome)
         except KeyError as erro:
             raise ValueError("Item desconhecido na mochila.") from erro
-        ficha["mochila"] = Counter(mochila)
+        ficha["mochila"] = mochila
         if not isinstance(ficha.get("nome"), str):
             raise ValueError("Nome do personagem inválido.")
         ficha["nome"] = validar_nome(ficha["nome"])

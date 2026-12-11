@@ -123,7 +123,8 @@ class Cidade:
                 continue
             verbo = "Vender" if vendendo else "Comprar"
             opcoes.append((f"{verbo} {nome} · {valor} ouro",
-                           partial(self.negociar, nome, valor, equipamento, vendendo)))
+                           partial(self.negociar, nome, valor, equipamento, vendendo),
+                           True, item.raridade, item.raridade))
         self.jogo.menu(*opcoes, ("Voltar", voltar))
 
     def negociar(self, nome: str, valor: int, equipamento: bool, venda: bool) -> None:
@@ -142,7 +143,8 @@ class Cidade:
 
     def equipar(self) -> None:
         opcoes = [
-            (nome, partial(self.trocar_equipamento, nome))
+            (nome, partial(self.trocar_equipamento, nome), True,
+             dados_item(nome).raridade, dados_item(nome).raridade)
             for nome, quantidade in self.p.mochila.items()
             if quantidade and dados_item(nome).categoria in ("arma", "armadura")
         ]

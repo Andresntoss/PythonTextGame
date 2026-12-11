@@ -1,0 +1,661 @@
+--- a/RPG.py
++++ b/RPG.py
+@@ -16,5 +16,5 @@
+ 
+ 
+-INTERVALO_ADVERSARIO_MS = 1000
++INTERVALO_ADVERSARIO_MS = 500
+ CORES_RARIDADE = {
+     "Comum": "#f4f1eb",
+@@ -311,5 +311,5 @@
+     def responder_adversario(self) -> None:
+         self.timer_adversario = None
+-        self.jogo.responder_adversario()
++        self.jogo.avancar_resposta_adversario()
+         self.atualizar()
+ 
+--- a/combate.py
++++ b/combate.py
+@@ -1,4 +1,5 @@
+ """Resolve rodadas com estamina compartilhada e Fúria exclusiva do jogador."""
+ 
++from collections.abc import Iterator
+ from random import Random
+ 
+@@ -49,4 +50,6 @@
+         self.acao_prevista = self.escolher_inimigo()
+         self.acao_jogador_pendente: str | None = None
++        self.passos_adversario: Iterator[tuple[str, bool]] | None = None
++        self.dado_inimigo_exibido = False
+ 
+     @property
+@@ -91,4 +94,5 @@
+         self.efeitos.clear()
+         self.rolagens.clear()
++        self.dado_inimigo_exibido = False
+         mensagens = self.aplicar_veneno()
+         if not self.inimigo.vida:
+@@ -102,13 +106,27 @@
+ 
+     def vez_do_adversario(self) -> list[str]:
++        mensagens = []
++        while self.acao_jogador_pendente is not None:
++            mensagens.append(self.avancar_adversario())
++        return mensagens
++
++    def avancar_adversario(self) -> str:
++        """Executa uma etapa e mantém a rodada aberta até a última mensagem."""
+         acao = self.acao_jogador_pendente
+         if acao is None:
+-            return []
+-        self.acao_jogador_pendente = None
+-        mensagens = self.executar(self.inimigo, self.jogador, self.acao_prevista, acao)
+-        self.veu = max(0, self.veu - 1)
+-        if self.jogador.vida:
+-            self.acao_prevista = self.escolher_inimigo()
+-        return mensagens
++            return ""
++        if self.passos_adversario is None:
++            self.passos_adversario = self.passos_acao(
++                self.inimigo, self.jogador, self.acao_prevista, acao,
++            )
++        mensagem, ultimo = next(self.passos_adversario)
++        if ultimo:
++            self.passos_adversario.close()
++            self.passos_adversario = None
++            self.acao_jogador_pendente = None
++            self.veu = max(0, self.veu - 1)
++            if self.jogador.vida:
++                self.acao_prevista = self.escolher_inimigo()
++        return mensagem
+ 
+     def aplicar_veneno(self) -> list[str]:
+@@ -122,7 +140,14 @@
+         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
+     ) -> list[str]:
++        return [mensagem for mensagem, _ in self.passos_acao(ator, alvo, acao, resposta)]
++
++    def passos_acao(
++        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
++    ) -> Iterator[tuple[str, bool]]:
++        """Produz mensagens e aplica seus efeitos na ordem em que são exibidos."""
+         if ator.caido:
+             ator.caido = False
+-            return [f"{ator.nome} gasta o turno se levantando."]
++            yield f"{ator.nome} gasta o turno se levantando.", True
++            return
+ 
+         if acao in MAGIAS and isinstance(ator, Personagem):
+@@ -131,32 +156,48 @@
+             if acao == "Véu":
+                 self.veu = magia.turnos
+-                return ["O Véu reduz o dano recebido em 25% por três rodadas."]
+-            if acao == "Veneno":
++                yield "O Véu reduz o dano recebido em 25% por três rodadas.", True
++            elif acao == "Veneno":
+                 self.veneno = magia.turnos
+-                return [f"{alvo.nome} foi envenenado por três rodadas."]
+-            return [f"{ator.nome}: {acao}.", *self.atacar(ator, alvo, acao, resposta)]
++                yield f"{alvo.nome} foi envenenado por três rodadas.", True
++            else:
++                yield f"{ator.nome}: {acao}.", False
++                yield from self.passos_ataque(ator, alvo, acao, resposta)
++            return
+ 
+         custo, base, recupera = ACOES_COMBATE[acao]
+         ator.estamina -= custo
+-        mensagens = [f"{ator.nome}: {acao}."]
+-        if base:
+-            mensagens.extend(self.atacar(ator, alvo, acao, resposta))
+-        if recupera:
+-            ator.estamina = min(
+-                ator.estamina_maxima, ator.estamina + RECUPERACAO_ESTAMINA
+-            )
+-        return mensagens
++        if not base:
++            if recupera:
++                self.recuperar_folego(ator)
++            yield f"{ator.nome}: {acao}.", True
++            return
++        yield f"{ator.nome}: {acao}.", False
++        for mensagem, ultimo in self.passos_ataque(ator, alvo, acao, resposta):
++            if ultimo and recupera:
++                self.recuperar_folego(ator)
++            yield mensagem, ultimo
++
++    @staticmethod
++    def recuperar_folego(ator: Combatente) -> None:
++        ator.estamina = min(ator.estamina_maxima, ator.estamina + RECUPERACAO_ESTAMINA)
+ 
+     def atacar(
+-        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
++        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
+     ) -> list[str]:
++        return [mensagem for mensagem, _ in self.passos_ataque(ator, alvo, acao, resposta)]
++
++    def passos_ataque(
++        self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
++    ) -> Iterator[tuple[str, bool]]:
+         if acao == "Golpe especial":
+             self.jogador.furia = 0
+         dado = self.sorteio.randint(1, 20)
+         self.rolagens.append((ator.nome, dado))
+-        mensagens = [f"{ator.nome} · d20 de ataque: {dado}."]
++        if ator is self.inimigo:
++            self.dado_inimigo_exibido = True
++        yield f"{ator.nome} · d20 de ataque: {dado}.", False
+         if dado == 1:
+             ator.caido = True
+-            mensagens.append(f"{ator.nome} perde o equilíbrio e cai.")
++            yield f"{ator.nome} perde o equilíbrio e cai.", False
+         # A esquiva ocorre antes dos efeitos de acerto.
+         if alvo is self.jogador and self.sorteio.randrange(1000) < chance_esquiva(
+@@ -164,5 +205,6 @@
+         ):
+             self.efeitos.append("esquiva")
+-            return [*mensagens, f"{alvo.nome} esquiva do golpe."]
++            yield f"{alvo.nome} esquiva do golpe.", True
++            return
+         dano = calcular_dano(ator, alvo, acao, resposta == "Defender")
+         critico = dado == 20 or (
+@@ -182,15 +224,19 @@
+         self.efeitos.append(efeito)
+         dano = alvo.sofrer_dano(dano)
+-        mensagens.append(f"{'Crítico! ' if critico else ''}{alvo.nome} perde {dano} de vida.")
++        furia_cheia = False
+         if alvo is self.jogador and dano:
+             furia_anterior = self.jogador.furia
+-            self.jogador.furia = min(
+-                FURIA_MAXIMA, self.jogador.furia + FURIA_POR_GOLPE
+-            )
+-            if furia_anterior < FURIA_MAXIMA <= self.jogador.furia:
+-                self.efeitos.append("furia")
+-                mensagens.append("Fúria cheia. Golpe especial pronto!")
+-        if alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR:
++            nova_furia = min(FURIA_MAXIMA, furia_anterior + FURIA_POR_GOLPE)
++            furia_cheia = furia_anterior < FURIA_MAXIMA <= nova_furia
++            if not furia_cheia:
++                self.jogador.furia = nova_furia
++        derrubou = bool(alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR)
++        prefixo = "Crítico! " if critico else ""
++        yield f"{prefixo}{alvo.nome} perde {dano} de vida.", not (furia_cheia or derrubou)
++        if furia_cheia:
++            self.jogador.furia = FURIA_MAXIMA
++            self.efeitos.append("furia")
++            yield "Fúria cheia. Golpe especial pronto!", not derrubou
++        if derrubou:
+             alvo.caido = True
+-            mensagens.append(f"{alvo.nome} cai no chão.")
+-        return mensagens
++            yield f"{alvo.nome} cai no chão.", True
+--- a/jogo.py
++++ b/jogo.py
+@@ -246,9 +246,20 @@
+ 
+     def responder_adversario(self) -> None:
++        """Resolve a resposta sem esperar, para quem chama o jogo fora da janela."""
++        while self.vez_do_adversario:
++            self.avancar_resposta_adversario()
++
++    def avancar_resposta_adversario(self) -> None:
+         combate = self.combate
+         if combate is None or not self.vez_do_adversario:
+             return
+-        efeitos_jogador = len(combate.efeitos)
+-        self.narrar_turno(combate, combate.vez_do_adversario(), efeitos_jogador)
++        efeitos_anteriores = len(combate.efeitos)
++        rolagens_anteriores = len(combate.rolagens)
++        mensagem = combate.avancar_adversario()
++        if len(combate.rolagens) > rolagens_anteriores:
++            self.som("dado")
++        self.narrar_turno(combate, [mensagem], efeitos_anteriores)
++        if self.vez_do_adversario:
++            return
+         if not self.personagem.vida:
+             self.finalizar_combate()
+@@ -261,5 +272,6 @@
+     ) -> None:
+         self.resultado_dado = None
+-        self.dados_combate = tuple(combate.rolagens)
++        rolagens = reversed(combate.rolagens) if combate.dado_inimigo_exibido else combate.rolagens
++        self.dados_combate = tuple(rolagens)
+         for mensagem in mensagens:
+             cor = "dano" if " de vida." in mensagem and " perde " in mensagem else ""
+--- a/itens.py
++++ b/itens.py
+@@ -39,10 +39,10 @@
+     "Poção de mana": Item("consumível", PRECO_POCAO_MANA, pilha=5),
+     "Fibra": Item("vendável", 2, pilha=5),
+-    "Erva simples": Item("vendável", 2, pilha=5),
+-    "Pedra lisa": Item("vendável", 2, pilha=5),
+-    "Erva rara": Item("vendável", 8, pilha=5, raridade="Incomum"),
+-    "Pelagem": Item("vendável", 10, pilha=5),
+-    "Minério": Item("vendável", 10, pilha=5),
+-    "Cristal bruto": Item("vendável", 12, pilha=5),
++    "Erva simples": Item("vendável", 4, pilha=5),
++    "Pedra lisa": Item("vendável", 4, pilha=5),
++    "Cogumelo raro": Item("vendável", 4, pilha=5),
++    "Pelagem": Item("vendável", 10, pilha=5, raridade="Incomum"),
++    "Minério": Item("vendável", 10, pilha=5, raridade="Incomum"),
++    "Cristal bruto": Item("vendável", 12, pilha=5, raridade="Incomum"),
+     "Seda lunar": Item("material", 14, pilha=5, raridade="Raro"),
+     "Fragmento arcano": Item("material", 14, pilha=5, magico=True, raridade="Raro"),
+@@ -66,7 +66,7 @@
+ 
+ TABELAS_FORRAGEIO = {
+-    "Floresta": ("Erva simples", "Fibra"),
+-    "Montanha": ("Pedra lisa", "Fibra"),
+-    "Caverna": ("Pedra lisa", "Erva simples"),
++    "Floresta": ("Erva simples", "Erva simples", "Erva simples", "Fibra", "Pedra lisa"),
++    "Montanha": ("Pedra lisa", "Pedra lisa", "Pedra lisa", "Fibra", "Erva simples"),
++    "Caverna": ("Pedra lisa", "Cogumelo raro", "Cogumelo raro", "Cogumelo raro", "Fibra"),
+ }
+ 
+--- a/conteudo.py
++++ b/conteudo.py
+@@ -16,5 +16,5 @@
+         "Encontrar o coletor", 1, 18, 0,
+         Evento("O coletor está ferido na margem e pede uma bandagem.",
+-               ("Erva rara",), item="Bandagem", objetivo=True),
++               ("Erva simples",), item="Bandagem", objetivo=True),
+         "Seda lunar",
+     ),
+@@ -38,5 +38,5 @@
+             "Investigar o acampamento", 2, 22, 1,
+             Evento("O diário da caravana ainda está sobre uma caixa.",
+-                   ("Erva rara",), "INT", objetivo=True),
++                   ("Erva simples",), "INT", objetivo=True),
+         ),
+     ),
+@@ -74,5 +74,5 @@
+         (
+             Evento("A cheia arrancou as tábuas. Agora só as longarinas ligam as margens.",
+-                   ("Erva rara",), "AGI", dificuldade=1),
++                   ("Erva simples",), "AGI", dificuldade=1),
+             Evento("Silvas cobrem a estrada. Uma vala antiga contorna a raiz exposta.",
+                    ("Fibra",), "DES"),
+@@ -80,5 +80,5 @@
+         (
+             Evento("Um caçador deixou marcas sob a casca. Interprete a trilha de retorno.",
+-                   ("Erva rara",), "INT"),
++                   ("Erva simples",), "INT"),
+             Evento("Você pisa perto de uma toca. A fera da mata corta a retirada.",
+                    ("Pelagem",), inimigo="Fera da mata"),
+@@ -128,8 +128,8 @@
+         missao("Ecos do lar", 3, 26, 0,
+                "Uma carta molhada espera sob a pedra que marca o antigo lar.",
+-               "Erva rara", "DES", musica="echoes"),
++               "Erva simples", "DES", musica="echoes"),
+         missao("O viveiro de amieiros", 4, 25, 0,
+                "A Guilda precisa localizar o viveiro que a cheia isolou.",
+-               "Erva rara", "INT"),
++               "Erva simples", "INT"),
+     ),
+     "Montanha": (
+@@ -152,5 +152,5 @@
+         missao("As estacas da cheia", 12, 38, 0,
+                "Confira quais estacas ainda resistem à subida do riacho.",
+-               "Erva rara", "DES", faixa=1),
++               "Erva simples", "DES", faixa=1),
+         missao("O livro do mateiro", 18, 44, 2,
+                "Uma bolsa de pele guarda o livro de rotas de um mateiro.",
+--- a/guilda.py
++++ b/guilda.py
+@@ -17,5 +17,5 @@
+         Evento("Pegadas apagam os marcos da trilha. Ache o último sinal da "
+                "Guilda antes que a mata feche o caminho.",
+-               ("Erva rara",), "INT", objetivo=True),
++               ("Erva simples",), "INT", objetivo=True),
+     ),
+     "Montanha": (
+--- a/regiao_floresta.py
++++ b/regiao_floresta.py
+@@ -8,15 +8,15 @@
+         (
+             Evento("O riacho engoliu a trilha. Um tronco escuro, ainda coberto de musgo, faz as vezes de ponte.",
+-                   ("Erva rara",), "AGI"),
++                   ("Erva simples",), "AGI"),
+             Evento("A margem baixa ainda oferece passagem.",
+                    ("Fibra",), "DES"),
+             Evento("A água turva encobre raízes que servem de apoio.",
+-                   ("Erva rara",), "FOR"),
++                   ("Erva simples",), "FOR"),
+         ),
+         (
+             Evento("Uma bolsa ficou presa nas raízes.",
+-                   ("Erva rara",), "DES"),
++                   ("Erva simples",), "DES"),
+             Evento("Uma corda aparece enrolada num galho.",
+-                   ("Erva rara",), item="Corda"),
++                   ("Erva simples",), item="Corda"),
+             Evento("Um galho baixo se estende sobre a correnteza.",
+                    ("Fibra",), "AGI"),
+@@ -26,7 +26,7 @@
+                    ("Pelagem",), inimigo="Lobo acuado"),
+             Evento("A correnteza empurra um baú contra a comporta. A trilha continua atrás dela.",
+-                   ("Erva rara",), "FOR"),
++                   ("Erva simples",), "FOR"),
+             Evento("Pedras lisas formam um passo curto sob a névoa da água.",
+-                   ("Erva rara",), "SOR"),
++                   ("Erva simples",), "SOR"),
+         ),
+     ),
+@@ -35,5 +35,5 @@
+         (
+             Evento("Uma coluna de fumaça sobe atrás das árvores.",
+-                   ("Erva rara",), "INT"),
++                   ("Erva simples",), "INT"),
+             Evento("Pegadas de carroça entram na mata.",
+                    ("Fibra",), "SOR"),
+@@ -43,13 +43,13 @@
+         (
+             Evento("O diário da caravana está úmido. Na última página, alguém marcou um depósito com carvão.",
+-                   ("Erva rara",), "INT"),
++                   ("Erva simples",), "INT"),
+             Evento("Um animal ronda as provisões deixadas para trás.",
+                    ("Pelagem",), inimigo="Javali"),
+             Evento("Uma lona rasgada esconde uma caixa de ferramentas.",
+-                   ("Erva rara",), "DES"),
++                   ("Erva simples",), "DES"),
+         ),
+         (
+             Evento("Uma grade bloqueia a saída do depósito.",
+-                   ("Erva rara",), "FOR"),
++                   ("Erva simples",), "FOR"),
+             Evento("Um predador ocupa a clareira.",
+                    ("Pelagem",), inimigo="Lince da clareira"),
+@@ -62,13 +62,13 @@
+         (
+             Evento("Pegadas profundas cortam a trilha.",
+-                   ("Erva rara",), "INT"),
++                   ("Erva simples",), "INT"),
+             Evento("Uma árvore subida revela uma trilha lateral.",
+                    ("Fibra",), "AGI"),
+             Evento("A névoa baixa entre os troncos esconde o rumo exato.",
+-                   ("Erva rara",), "SOR"),
++                   ("Erva simples",), "SOR"),
+         ),
+         (
+             Evento("Um arbusto de folhas prateadas cresce na encosta.",
+-                   ("Erva rara",), "DES"),
++                   ("Erva simples",), "DES"),
+             Evento("Um javali protege o caminho do vale.",
+                    ("Pelagem",), inimigo="Javali do vale"),
+@@ -78,9 +78,9 @@
+         (
+             Evento("Você precisa cruzar o território sem chamar atenção.",
+-                   ("Erva rara",), "AGI"),
++                   ("Erva simples",), "AGI"),
+             Evento("Uma fera vigia a saída.",
+                    ("Pelagem",), inimigo="Fera da mata"),
+             Evento("Um tronco oco forma uma passagem estreita no fim do trecho.",
+-                   ("Erva rara",), "DES"),
++                   ("Erva simples",), "DES"),
+         ),
+     ),
+@@ -91,5 +91,5 @@
+                    ("Fibra",), "AGI"),
+             Evento("Marcas de machado indicam onde a mata foi aberta.",
+-                   ("Erva rara",), "INT"),
++                   ("Erva simples",), "INT"),
+             Evento("O mato alto esconde um desnível próximo à cerca.",
+                    ("Fibra",), "SOR"),
+@@ -101,5 +101,5 @@
+                    ("Fibra",), "DES"),
+             Evento("Um tronco caído atravessa o caminho de forma pesada.",
+-                   ("Erva rara",), "FOR"),
++                   ("Erva simples",), "FOR"),
+         ),
+         (
+@@ -110,5 +110,5 @@
+                     "para trás sem precisar tirar nada da mochila.'"
+                 ),
+-                saque=("Erva rara", "Fibra"),
++                saque=("Erva simples", "Fibra"),
+                 atributo="DES",
+                 enigma=("Pegadas", "Corda", "Moedas"),
+@@ -125,10 +125,10 @@
+         (
+             Evento("Um zumbido constante ecoa entre as árvores mais altas.",
+-                   ("Erva rara",), "INT",
++                   ("Erva simples",), "INT",
+                    uso_tocha="Usar a fumaça da tocha para afastar o enxame"),
+             Evento("O chão coberto de flores caídas torna o passo escorregadio.",
+                    ("Fibra",), "AGI"),
+             Evento("Um cheiro doce e forte paira sobre a clareira.",
+-                   ("Erva rara",), "SOR"),
++                   ("Erva simples",), "SOR"),
+         ),
+         (
+@@ -138,5 +138,5 @@
+                    ("Fibra", "Tocha"), "DES"),
+             Evento("O calor abafado sob a copa pesa a cada passo.",
+-                   ("Erva rara",), "VIT"),
++                   ("Erva simples",), "VIT"),
+         ),
+         (
+@@ -147,5 +147,5 @@
+                     "Em casas de seis lados, guardam-me para o inverno.'"
+                 ),
+-                saque=("Erva rara",),
++                saque=("Erva simples",),
+                 atributo="INT",
+                 enigma=("Orvalho", "Resina", "Mel"),
+@@ -164,5 +164,5 @@
+                    ("Fibra",), "INT"),
+             Evento("Um trecho lamacento exige equilíbrio entre raízes.",
+-                   ("Erva rara",), "AGI"),
++                   ("Erva simples",), "AGI"),
+             Evento("Uma fresta entre troncos mostra um clarão distante.",
+                    ("Fibra",), "SOR"),
+@@ -172,5 +172,5 @@
+                    ("Pelagem",), inimigo="Víbora da mata"),
+             Evento("Um entalhe discreto aponta para a próxima marca.",
+-                   ("Erva rara",), "DES"),
++                   ("Erva simples",), "DES"),
+             Evento("O solo fofo afunda sob o peso de quem passa.",
+                    ("Fibra",), "VIT"),
+@@ -183,5 +183,5 @@
+                     "'Procure a parte da árvore que bebe sem ter boca e que vive longe do sol.'"
+                 ),
+-                saque=("Fibra", "Erva rara"),
++                saque=("Fibra", "Erva simples"),
+                 atributo="INT",
+                 enigma=("Folha", "Raiz", "Galho"),
+@@ -191,5 +191,5 @@
+                    ("Pelagem",), inimigo="Ente jovem"),
+             Evento("Um galho retorcido tranca a passagem estreita adiante.",
+-                   ("Erva rara",), "FOR"),
++                   ("Erva simples",), "FOR"),
+         ),
+     ),
+@@ -198,9 +198,9 @@
+         (
+             Evento("A copa fechada deixa a clareira em penumbra quase total.",
+-                   ("Erva rara",), "SOR"),
++                   ("Erva simples",), "SOR"),
+             Evento("Apenas estreitas faixas de luz tocam o solo da clareira.",
+                    ("Fibra",), "AGI"),
+             Evento("Padrões estranhos riscam a casca das árvores ao redor.",
+-                   ("Erva rara",), "INT"),
++                   ("Erva simples",), "INT"),
+         ),
+         (
+@@ -210,5 +210,5 @@
+                    ("Fibra",), "DES"),
+             Evento("O ar frio da sombra exige resistência para atravessar.",
+-                   ("Erva rara",), "VIT"),
++                   ("Erva simples",), "VIT"),
+         ),
+         (
+@@ -218,5 +218,5 @@
+                    ("Fibra",), "FOR"),
+             Evento("Apenas um caminho firme segue além das sombras.",
+-                   ("Erva rara",), "AGI"),
++                   ("Erva simples",), "AGI"),
+         ),
+     ),
+--- a/regiao_montanha.py
++++ b/regiao_montanha.py
+@@ -83,5 +83,5 @@
+                     "para trás sem precisar tirar nada da mochila.'"
+                 ),
+-                saque=("Erva rara", "Fibra"),
++                saque=("Pedra lisa", "Fibra"),
+                 atributo="DES",
+                 enigma=("Pegadas", "Corda", "Moedas"),
+@@ -119,5 +119,5 @@
+                     "Em casas de seis lados, guardam-me para o inverno.'"
+                 ),
+-                saque=("Erva rara",),
++                saque=("Cogumelo raro",),
+                 atributo="INT",
+                 enigma=("Orvalho", "Resina", "Mel"),
+@@ -155,5 +155,5 @@
+                     "'Procure a parte da árvore que bebe sem ter boca e que vive longe do sol.'"
+                 ),
+-                saque=("Fibra", "Erva rara"),
++                saque=("Fibra", "Pedra lisa"),
+                 atributo="INT",
+                 enigma=("Folha", "Raiz", "Galho"),
+--- a/regiao_caverna.py
++++ b/regiao_caverna.py
+@@ -10,7 +10,7 @@
+                    ("Cristal bruto",), "INT"),
+             Evento("Um túnel baixo evita os escombros.",
+-                   ("Cristal bruto",), "VIT"),
++                   ("Cristal bruto", "Cogumelo raro"), "VIT"),
+             Evento("Um arco rachado exige passo leve sobre as lajes soltas.",
+-                   ("Cristal bruto",), "AGI"),
++                   ("Cristal bruto", "Cogumelo raro"), "AGI"),
+         ),
+         (
+@@ -42,5 +42,5 @@
+                    ("Cristal bruto",), "INT"),
+             Evento("Uma rampa úmida leva à gruta.",
+-                   ("Cristal bruto",), "AGI"),
++                   ("Cristal bruto", "Cogumelo raro"), "AGI"),
+             Evento("O ar frio carrega um som metálico vindo do fundo.",
+                    ("Cristal bruto",), "SOR"),
+@@ -65,5 +65,5 @@
+                    ("Cristal bruto",), inimigo="Guardião dos ecos"),
+             Evento("Um desnível escorregadio obriga a saltar entre rochas molhadas.",
+-                   ("Cristal bruto",), "AGI"),
++                   ("Cristal bruto", "Cogumelo raro"), "AGI"),
+         ),
+     ),
+@@ -134,5 +134,5 @@
+         (
+             Evento("O som de água corrente guia seus passos pela galeria úmida.",
+-                   ("Cristal bruto",), "SOR"),
++                   ("Cristal bruto", "Cogumelo raro"), "SOR"),
+             Evento("Degraus alagados exigem firmeza para não escorregar.",
+                    ("Cristal bruto",), "AGI"),
+@@ -146,5 +146,5 @@
+                    ("Cristal bruto",), "DES"),
+             Evento("A água gelada cobra resistência até o outro lado.",
+-                   ("Cristal bruto",), "VIT"),
++                   ("Cristal bruto", "Cogumelo raro"), "VIT"),
+         ),
+         (
+--- a/salvamento.py
++++ b/salvamento.py
+@@ -131,4 +131,7 @@
+         ):
+             raise ValueError("Mochila inválida.")
++        mochila = Counter(mochila)
++        if "Erva rara" in mochila:
++            mochila["Cogumelo raro"] += mochila.pop("Erva rara")
+         try:
+             for nome in mochila:
+@@ -136,5 +139,5 @@
+         except KeyError as erro:
+             raise ValueError("Item desconhecido na mochila.") from erro
+-        ficha["mochila"] = Counter(mochila)
++        ficha["mochila"] = mochila
+         if not isinstance(ficha.get("nome"), str):
+             raise ValueError("Nome do personagem inválido.")
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -166,5 +166,5 @@
+         self.assertEqual(jogo.personagem.vida, vida)
+         self.assertEqual(jogo.personagem.xp, 0)
+-        self.assertFalse(jogo.personagem.mochila["Erva rara"])
++        self.assertFalse(jogo.personagem.mochila["Erva simples"])
+ 
+     def test_forrageio_compartilhado_e_venda(self):
+@@ -265,5 +265,5 @@
+         self.assertEqual(calcular_dano(p, alvo, "Ataque forte", False), 32)
+         self.assertEqual(calcular_dano(p, alvo, "Ataque forte", True), 8)
+-        p.mochila.update({"Corda": 1, "Erva rara": 1, "Lança": 1})
++        p.mochila.update({"Corda": 1, "Erva simples": 1, "Lança": 1})
+         self.assertFalse(p.pode_carregar("Pelagem", Counter({"Fibra": 1})))
+         self.assertTrue(p.pode_carregar("Corda", Counter({"Fibra": 1})))
+@@ -912,8 +912,65 @@
+         pegar, descartar = jogo.opcoes[:2]
+         self.assertFalse(pegar.habilitada)
+-        self.assertEqual((pegar.raridade, pegar.detalhe), ("Comum", "Comum"))
++        self.assertEqual((pegar.raridade, pegar.detalhe), ("Incomum", "Incomum"))
+         self.assertEqual((descartar.raridade, descartar.detalhe), ("Raro", "Raro"))
+         self.assertIn("Fragmento arcano", descartar.texto)
+-        self.assertIn("Cristal bruto [Comum]", jogo.historico[-2])
++        self.assertIn("Cristal bruto [Incomum]", jogo.historico[-2])
++
++    def test_adversario_revela_dado_queda_dano_e_furia_em_etapas(self):
++        jogo = self.escapar()
++        alvo = criar_inimigo("Chefe dos bandidos", 20, 330, 8, "Machado", "Colete de couro")
++        jogo.personagem.furia = 75
++        vida = jogo.personagem.vida
++        jogo.iniciar_combate(alvo, lambda: None, jogo.mundo.morrer)
++        jogo.combate.acao_prevista = "Ataque forte"
++        jogo.sorteio.randint = lambda a, b: 1
++        self.escolher(jogo, "Defender")
++        self.assertIn("Você: Defender.", jogo.historico[-1])
++        esperado = (
++            "Chefe dos bandidos: Ataque forte.",
++            "Chefe dos bandidos · d20 de ataque: 1.",
++            "Chefe dos bandidos perde o equilíbrio e cai.",
++            "Você perde ",
++            "Fúria cheia. Golpe especial pronto!",
++        )
++        for indice, prefixo in enumerate(esperado):
++            inicio = len(jogo.historico)
++            jogo.avancar_resposta_adversario()
++            self.assertTrue(jogo.historico[inicio].startswith(prefixo))
++            self.assertEqual(len(jogo.historico) - inicio, 1 if indice < 4 else 2)
++            if indice < 3:
++                self.assertEqual(jogo.personagem.vida, vida)
++            self.assertEqual(alvo.caido, indice >= 2)
++            self.assertEqual(jogo.personagem.furia, 75 if indice < 4 else 100)
++        self.assertEqual(jogo.dados_combate[0], ("Chefe dos bandidos", 1))
++        self.assertLess(jogo.personagem.vida, vida)
++        self.assertEqual(jogo.historico[-1], "Chefe dos bandidos tenta se levantar.")
++        self.assertFalse(jogo.vez_do_adversario)
++        self.assertTrue(jogo.opcoes)
++
++    def test_precos_do_mercado_e_conversao_da_erva_rara(self):
++        from itens import TABELAS_FORRAGEIO
++
++        jogo = self.escapar()
++        p = jogo.personagem
++        p.capacidade = 8
++        p.mochila.update({"Erva simples": 1, "Pedra lisa": 1, "Cogumelo raro": 1})
++        cidade = jogo.mundo.cidade
++        cidade.loja(False, True)
++        for total, nome in enumerate(("Erva simples", "Pedra lisa", "Cogumelo raro"), 1):
++            self.escolher(jogo, f"Vender {nome} · 2 ouro")
++            self.assertEqual(p.ouro, total * 2)
++        for regiao, esperado in (
++            ("Floresta", "Erva simples"), ("Montanha", "Pedra lisa"),
++            ("Caverna", "Cogumelo raro"),
++        ):
++            itens = Counter(TABELAS_FORRAGEIO[regiao])
++            self.assertEqual(itens.most_common(1)[0][0], esperado)
++            self.assertIn("Fibra", itens)
++        ficha = Salvamento.exportar(jogo)["personagem"]
++        ficha["mochila"].update({"Erva rara": 2, "Cogumelo raro": 1})
++        carregado = Salvamento.validar_personagem(ficha)
++        self.assertEqual(carregado.mochila["Cogumelo raro"], 3)
++        self.assertNotIn("Erva rara", carregado.mochila)
+ 
+     def test_morte_mantem_mana_e_capitulo(self):
