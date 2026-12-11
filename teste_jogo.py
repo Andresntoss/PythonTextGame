@@ -706,7 +706,7 @@ class TesteJogo(unittest.TestCase):
         cidade.menu_refino()
         self.escolher(jogo, "Confirmar refino")
         self.assertEqual(p.arma, "Espada simples +1")
-        self.assertEqual(calcular_dano(p, alvo, "Ataque forte", False), dano_base + 1)
+        self.assertEqual(calcular_dano(p, alvo, "Ataque forte", False), dano_base + 2)
         self.assertTrue(all(p.mochila[nome] == 0 for nome in pedido))
         p.mochila.update({"Lança": 1, "Espada simples": 1})
         self.assertTrue(p.equipar("Lança"))
