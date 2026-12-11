@@ -12,9 +12,10 @@ from balanceamento import (
 )
 from calendario import Calendario
 from guilda import CATALOGO
-from itens import ITENS, espacos_ocupados
+from itens import dados_item, espacos_ocupados
 from jogo import Jogo
-from personagem import Personagem
+from personagem import Personagem, validar_nome
+from refino import validar_pedido
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 VERSAO = 2
@@ -56,7 +57,8 @@ class Salvamento:
         try:
             dados = self.ler(slot)
             calendario = Calendario(dados["semanas"], dados["mantimentos"])
-            return f'Nível {dados["personagem"]["nivel"]} · {dados["local"]} · {calendario.data}'
+            ficha = dados["personagem"]
+            return f'{ficha["nome"]} · Nível {ficha["nivel"]} · {dados["local"]} · {calendario.data}'
         except FileNotFoundError:
             return "Vazio"
         except (OSError, ValueError, TypeError, KeyError, OverflowError):
@@ -102,6 +104,7 @@ class Salvamento:
             "ciclo_aceite": cidade.ciclo_aceite,
             "entregues": sorted(cidade.entregues),
             "ultima_semana_bardo": cidade.ultima_semana_bardo,
+            "pedido_refino": dict(cidade.pedido_refino),
         }
 
     def carregar(self, slot: int) -> Jogo:
@@ -119,11 +122,19 @@ class Salvamento:
             ficha[nome] = conjunto_textos(ficha[nome])
         mochila = ficha["mochila"]
         if not isinstance(mochila, dict) or any(
-            nome not in ITENS or type(n) is not int or not 0 < n <= 60
+            type(n) is not int or not 0 < n <= 60
             for nome, n in mochila.items()
         ):
             raise ValueError("Mochila inválida.")
+        try:
+            for nome in mochila:
+                dados_item(nome)
+        except KeyError as erro:
+            raise ValueError("Item desconhecido na mochila.") from erro
         ficha["mochila"] = Counter(mochila)
+        if not isinstance(ficha.get("nome"), str):
+            raise ValueError("Nome do personagem inválido.")
+        ficha["nome"] = validar_nome(ficha["nome"])
         p = Personagem(**ficha)
         if any(type(getattr(p, chave)) is not int or getattr(p, chave) < 0 for chave in (
             "vida", "vida_maxima", "estamina", "furia", "xp", "nivel",
@@ -141,9 +152,12 @@ class Salvamento:
             or p.capacidade not in (4, 8, 12) or espacos_ocupados(p.mochila) > p.capacidade
         ):
             raise ValueError("Estado do personagem inválido.")
-        for item, categoria in ((p.arma, "arma"), (p.armadura, "armadura")):
-            if item is not None and (item not in ITENS or ITENS[item].categoria != categoria):
-                raise ValueError("Equipamento inválido.")
+        try:
+            for item, categoria in ((p.arma, "arma"), (p.armadura, "armadura")):
+                if item is not None and dados_item(item).categoria != categoria:
+                    raise ValueError("Equipamento inválido.")
+        except KeyError as erro:
+            raise ValueError("Equipamento desconhecido.") from erro
         return p
 
     def restaurar(self, jogo: Jogo, dados: dict) -> None:
@@ -174,6 +188,7 @@ class Salvamento:
         mundo.forrageios = inteiro(dados, "forrageios", 0, MAX_FORRAGEIO)
         mundo.ultima_situacao = dict(dados["ultimas_situacoes"])
         cidade = mundo.cidade
+        cidade.pedido_refino = validar_pedido(dados.get("pedido_refino", {}))
         contrato = dados["contrato"]
         cidade.contrato = CATALOGO[contrato] if contrato is not None else None
         cidade.ciclo_aceite = inteiro(dados, "ciclo_aceite", 0, mundo.calendario.ciclo)

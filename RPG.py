@@ -3,7 +3,7 @@
 import tkinter as tk
 from functools import partial
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from audio import Audio
@@ -22,16 +22,20 @@ class Janela:
         self.raiz = raiz
         self.jogo = jogo
         self.mensagens = 0
+        self.mortes_exibidas = jogo.mortes
+        self.timer_flash: str | None = None
         self.saves = saves or Salvamento()
         self.audio = Audio()
         self.retratos: dict[int, tk.PhotoImage] = {}
         self.detalhes: Caracteristicas | None = None
-        raiz.title("RPG de texto · V4")
+        raiz.title("RPG de texto · V4.1")
         raiz.geometry("1180x720")
         raiz.minsize(860, 550)
         raiz.protocol("WM_DELETE_WINDOW", self.fechar)
 
-        base = ttk.Frame(raiz, padding=12)
+        self.moldura = tk.Frame(raiz, highlightthickness=0)
+        self.moldura.pack(fill="both", expand=True)
+        base = ttk.Frame(self.moldura, padding=12)
         base.pack(fill="both", expand=True)
         base.columnconfigure(0, weight=5, minsize=310)
         base.columnconfigure(1, weight=2, minsize=185)
@@ -209,6 +213,9 @@ class Janela:
         campo.config(state="disabled")
 
     def atualizar(self) -> None:
+        if self.jogo.mortes != self.mortes_exibidas:
+            self.mortes_exibidas = self.jogo.mortes
+            self.flash_morte()
         novas = self.jogo.historico[self.mensagens:]
         if novas:
             self.historico.config(state="normal")
@@ -239,13 +246,26 @@ class Janela:
 
         self.botao_salvar.config(state="normal" if self.jogo.pode_salvar else "disabled")
         self.audio.mudar_local(self.jogo.local)
-        self.audio.mudar_trilha(self.jogo.trilha_esconderijo or self.jogo.trilha)
+        self.audio.mudar_trilha(self.jogo.trilha_atual)
         for evento in self.jogo.sons:
             self.audio.tocar(evento)
         self.jogo.sons.clear()
         self.atualizar_inimigo()
         self.atualizar_personagem()
         self.painel_dado.atualizar()
+
+    def flash_morte(self) -> None:
+        if self.timer_flash is not None:
+            self.raiz.after_cancel(self.timer_flash)
+        self.moldura.config(highlightthickness=5, highlightbackground="#a32636",
+                            highlightcolor="#a32636")
+        self.historico.config(background="#501c26")
+        self.timer_flash = self.raiz.after(1000, self.encerrar_flash)
+
+    def encerrar_flash(self) -> None:
+        self.timer_flash = None
+        self.moldura.config(highlightthickness=0)
+        self.historico.config(background="#172120")
 
     def atualizar_inimigo(self) -> None:
         combate = self.jogo.combate
@@ -285,7 +305,8 @@ class Janela:
         p = self.jogo.personagem
         expedicao = self.jogo.mundo.expedicao
         pilhas = distribuir_pilhas(p.mochila, expedicao.saques if expedicao else None)
-        self.titulo_ficha.config(text=f"Nível {p.nivel}" if p.adulto else "Origens em andamento")
+        fase = f"Nível {p.nivel}" if p.adulto else "Origens em andamento"
+        self.titulo_ficha.config(text=f"{p.nome} · {fase}")
         if p.adulto:
             if not self.status_ficha.winfo_manager():
                 self.status_ficha.pack(fill="x", before=self.botao_detalhes)
@@ -386,7 +407,7 @@ class Janela:
 
 def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
     """Exibe os saves antes de iniciar uma campanha."""
-    raiz.title("RPG de texto · V4")
+    raiz.title("RPG de texto · V4.1")
     raiz.geometry("650x340")
     painel = ttk.Frame(raiz, padding=25)
     painel.pack(fill="both", expand=True)
@@ -394,9 +415,16 @@ def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
 
     def iniciar(slot: int | None = None) -> None:
         try:
-            jogo = saves.carregar(slot) if slot is not None else Jogo()
+            if slot is None:
+                nome = simpledialog.askstring("Novo jogo", "Nome do personagem", parent=raiz)
+                if nome is None:
+                    return
+                jogo = Jogo(nome=nome)
+            else:
+                jogo = saves.carregar(slot)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as erro:
-            messagebox.showerror("Falha ao carregar", str(erro), parent=raiz)
+            titulo = "Nome inválido" if slot is None else "Falha ao carregar"
+            messagebox.showerror(titulo, str(erro), parent=raiz)
             return
         painel.destroy()
         Janela(raiz, jogo, saves)

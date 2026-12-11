@@ -124,7 +124,8 @@ SITUACOES = (
         "O armário dos enxames",
         (
             Evento("Um zumbido constante ecoa entre as árvores mais altas.",
-                   ("Erva rara",), "INT"),
+                   ("Erva rara",), "INT",
+                   uso_tocha="Usar a fumaça da tocha para afastar o enxame"),
             Evento("O chão coberto de flores caídas torna o passo escorregadio.",
                    ("Fibra",), "AGI"),
             Evento("Um cheiro doce e forte paira sobre a clareira.",
@@ -134,7 +135,7 @@ SITUACOES = (
             Evento("Um enxame furioso defende um ninho pendurado no tronco.",
                    ("Pelagem",), inimigo="Vespa gigante"),
             Evento("Uma caixa de coleta está presa por um pino fino.",
-                   ("Fibra",), "DES"),
+                   ("Fibra", "Tocha"), "DES"),
             Evento("O calor abafado sob a copa pesa a cada passo.",
                    ("Erva rara",), "VIT"),
         ),

@@ -15,11 +15,12 @@ SITUACOES = (
         ),
         (
             Evento("O encaixe de uma alavanca ainda funciona.",
-                   ("Cristal bruto",), "FOR"),
+                   ("Cristal bruto", "Tocha"), "FOR"),
             Evento("Algo se move no teto da galeria.",
                    ("Cristal bruto",), inimigo="Morcego das pedras"),
-            Evento("Uma fenda estreita guarda um veio exposto.",
-                   ("Cristal bruto",), "DES"),
+            Evento("Uma fenda estreita guarda um veio exposto. A escuridão esconde os apoios.",
+                   ("Cristal bruto",), "DES",
+                   uso_tocha="Iluminar a fenda e seguir pelos apoios"),
         ),
         (
             Evento(

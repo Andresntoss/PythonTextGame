@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from balanceamento import PRECO_POCAO_CURA, PRECO_POCAO_MANA
+from balanceamento import CHANCES_REFINO, PRECO_POCAO_CURA, PRECO_POCAO_MANA
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,22 @@ ITENS = {
     "Fragmento arcano": Item("material", 14, pilha=5, magico=True),
 }
 
+def separar_refino(nome: str) -> tuple[str, int]:
+    """Localiza o modelo da arma e o nível da peça individual."""
+    if nome in ITENS:
+        return nome, 0
+    base, separador, sufixo = nome.rpartition(" +")
+    if separador and base in ITENS and ITENS[base].categoria == "arma":
+        for nivel in range(1, len(CHANCES_REFINO) + 1):
+            if sufixo == str(nivel) and base != "Tocha":
+                return base, nivel
+    raise KeyError(nome)
+
+
+def dados_item(nome: str) -> Item:
+    return ITENS[separar_refino(nome)[0]]
+
+
 TABELAS_FORRAGEIO = {
     "Floresta": ("Erva simples", "Fibra"),
     "Montanha": ("Pedra lisa", "Fibra"),
@@ -56,7 +72,7 @@ TABELAS_FORRAGEIO = {
 
 def espacos_ocupados(itens: Counter[str]) -> int:
     return sum(
-        (quantidade + ITENS[nome].pilha - 1) // ITENS[nome].pilha
+        (quantidade + dados_item(nome).pilha - 1) // dados_item(nome).pilha
         for nome, quantidade in itens.items()
         if quantidade > 0
     )
@@ -79,7 +95,7 @@ def distribuir_pilhas(
     saque = saque or Counter()
     pilhas = []
     for nome, total in (mochila + saque).items():
-        limite = ITENS[nome].pilha
+        limite = dados_item(nome).pilha
         for inicio in range(0, total, limite):
             fim = min(inicio + limite, total)
             provisoria = max(0, fim - max(inicio, mochila[nome]))

@@ -5,9 +5,16 @@ from dataclasses import dataclass, field
 
 from balanceamento import (
     ESCALA_VIDA, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
-    DESCANSO_MANA_PERCENTUAL, estamina_maxima, perda_xp, xp_proximo,
+    MANA_POR_DESCANSO, estamina_maxima, perda_xp, xp_proximo,
 )
-from itens import ITENS, espacos_ocupados
+from itens import dados_item, espacos_ocupados
+
+
+def validar_nome(nome: str) -> str:
+    nome = nome.strip()
+    if not 1 <= len(nome) <= 30 or not nome.isprintable():
+        raise ValueError("Escolha um nome de 1 a 30 caracteres.")
+    return nome
 
 
 @dataclass
@@ -35,11 +42,11 @@ class Combatente:
 
     @property
     def tipo_ataque(self) -> str:
-        return ITENS[self.arma].dano if self.arma else self.tipo_ataque_natural
+        return dados_item(self.arma).dano if self.arma else self.tipo_ataque_natural
 
     @property
     def tipo_protecao(self) -> str:
-        return ITENS[self.armadura].armadura if self.armadura else self.protecao_natural
+        return dados_item(self.armadura).armadura if self.armadura else self.protecao_natural
 
     def sofrer_dano(self, quantidade: int) -> int:
         dano = min(self.vida, quantidade)
@@ -92,7 +99,7 @@ class Personagem(Combatente):
         self.vida = self.vida_maxima
         self.estamina = self.estamina_maxima
         self.caido = False
-        self.restaurar_mana(self.mana_maxima * DESCANSO_MANA_PERCENTUAL // 100)
+        self.restaurar_mana(MANA_POR_DESCANSO)
 
     def progresso(self) -> tuple[int, int]:
         """Retorna o XP dentro do nível e o custo do próximo."""
@@ -148,7 +155,7 @@ class Personagem(Combatente):
 
     def equipar(self, nome: str) -> bool:
         """Troca equipamento somente se a peça antiga couber na bolsa."""
-        campo = ITENS[nome].categoria
+        campo = dados_item(nome).categoria
         if campo not in ("arma", "armadura") or self.mochila[nome] <= 0:
             return False
         carga = self.mochila.copy()

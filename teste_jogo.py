@@ -84,7 +84,8 @@ class TesteJogo(unittest.TestCase):
             if jogo.mundo.expedicao is None and not jogo.mundo.ocupado:
                 return
             for nome in ("Deixar", "Enfrentar", "Recolher a corda",
-                         "Contornar", "Procurar"):
+                         "Contornar", "Seguir pelo terreno", "Dar a volta",
+                         "Desviar pela", "Tomar o caminho", "Procurar"):
                 if any(o.habilitada and o.texto.startswith(nome) for o in jogo.opcoes):
                     self.escolher(jogo, nome)
                     if jogo.combate:
@@ -419,7 +420,7 @@ class TesteJogo(unittest.TestCase):
         jogo.encerrar_combate()
         jogo.mundo.expedicao.fugir()
         jogo.mundo.descansar()
-        self.assertEqual(p.mana, p.mana_maxima // 5)
+        self.assertEqual(p.mana, min(5, p.mana_maxima))
         p.mochila["Seda lunar"] = 1
         jogo.mundo.meditar()
         self.assertEqual((p.mana, p.mochila["Seda lunar"]), (p.mana_maxima, 0))
@@ -624,6 +625,85 @@ class TesteJogo(unittest.TestCase):
         capitulo.portas()
         self.escolher(jogo, "Abrir a porta amarela")
         self.assertEqual(jogo.combate.inimigo.nome, "Fera da mata")
+
+    def test_refino_preserva_peca_pedido_e_save(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.nome = "Íria"
+        p.capacidade = 8
+        cidade = jogo.mundo.cidade
+        cidade.armeiro()
+        self.escolher(jogo, "Refinar arma")
+        pedido = cidade.pedido_refino.copy()
+        self.assertEqual(sum(pedido.values()), 5)
+        self.assertEqual(len(pedido), 1)
+        self.escolher(jogo, "Voltar ao Armeiro")
+        self.escolher(jogo, "Refinar arma")
+        self.assertEqual(cidade.pedido_refino, pedido)
+        self.assertFalse(jogo.opcoes[0].habilitada)
+        alvo = criar_inimigo("Alvo", 1, 200, 0)
+        dano_base = calcular_dano(p, alvo, "Ataque forte", False)
+        p.mochila.update(pedido)
+        cidade.menu_refino()
+        self.escolher(jogo, "Confirmar refino")
+        self.assertEqual(p.arma, "Espada simples +1")
+        self.assertEqual(calcular_dano(p, alvo, "Ataque forte", False), dano_base + 1)
+        self.assertTrue(all(p.mochila[nome] == 0 for nome in pedido))
+        p.mochila.update({"Lança": 1, "Espada simples": 1})
+        self.assertTrue(p.equipar("Lança"))
+        self.assertEqual((p.mochila["Espada simples"], p.mochila["Espada simples +1"]), (1, 1))
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            self.assertIn("Íria", saves.resumo(1))
+            carregado = saves.carregar(1)
+            self.assertEqual(carregado.personagem.nome, "Íria")
+            self.assertEqual(carregado.personagem.mochila["Espada simples +1"], 1)
+            self.assertEqual(carregado.mundo.cidade.pedido_refino, cidade.pedido_refino)
+
+    def test_refino_chances_e_falha_consumem_o_pedido(self):
+        from balanceamento import CHANCES_REFINO
+        from refino import oferta, tentar
+
+        self.assertEqual(CHANCES_REFINO, (100, 100, 100, 90, 75, 50, 35, 30, 25, 15))
+        p = Personagem("Você", arma="Lança +6")
+        pedido = Counter({"Fibra": 3, "Pelagem": 1, "Minério": 1})
+        sorteio = SorteioPrevisivel()
+        sorteio.randint = lambda a, b: 36
+        self.assertEqual(oferta(p.arma), (6, 35))
+        self.assertIsNone(tentar(p, pedido, sorteio))
+        p.mochila.update(pedido)
+        self.assertFalse(tentar(p, pedido, sorteio))
+        self.assertEqual(p.arma, "Lança +5")
+        self.assertFalse(p.mochila)
+        self.assertIsNone(oferta("Lança +10"))
+
+    def test_prova_abaixo_desvio_fixo_e_tocha(self):
+        from balanceamento import chance_prova
+        from modelos_conteudo import Evento
+
+        jogo = self.escapar()
+        p = jogo.personagem
+        jogo.mundo.entrar("Caverna")
+        expedicao = jogo.mundo.expedicao
+        obstaculo = Evento("Uma fenda escura.", (), "AGI", uso_tocha="Iluminar a fenda")
+        expedicao.eventos = (obstaculo, obstaculo)
+        expedicao.nivel = 11
+        p.atributos["AGI"] = 5
+        self.assertEqual(chance_prova(expedicao.prova()[1]), 35)
+        rotulo, dano = expedicao.desvio_da_etapa()
+        self.assertTrue(6 <= dano <= 13)
+        expedicao.menu_evento()
+        expedicao.menu_evento()
+        self.assertEqual(expedicao.desvio_da_etapa(), (rotulo, dano))
+        p.arma = "Tocha"
+        expedicao.menu_evento()
+        self.escolher(jogo, "Iluminar a fenda")
+        self.assertIsNone(p.arma)
+        self.assertEqual(expedicao.etapa, 1)
+        self.assertEqual(chance_prova(expedicao.prova()[1]), 15)
+        p.atributos["AGI"] = 4
+        self.assertIsNone(expedicao.prova()[1])
 
     def test_morte_mantem_mana_e_capitulo(self):
         jogo = self.escapar()

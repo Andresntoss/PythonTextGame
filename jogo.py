@@ -13,7 +13,7 @@ from locais import LOCAIS
 from combate import Combate
 from rolagens import Prova, ResultadoDado
 from mundo import Mundo
-from personagem import Combatente, Personagem
+from personagem import Combatente, Personagem, validar_nome
 from prologo import Prologo
 
 
@@ -28,14 +28,17 @@ class Opcao:
 class Jogo:
     """Ponto de entrada das ações compartilhado por mouse e teclado."""
 
-    def __init__(self, sorteio: Random | None = None) -> None:
+    def __init__(self, sorteio: Random | None = None, *, nome: str = "Você") -> None:
         self.sorteio = sorteio if sorteio is not None else Random()
-        self.personagem = Personagem("Você")
+        self.personagem = Personagem(validar_nome(nome))
+        self.mortes = 0
         self.historico: list[str] = []
         self.cores: list[str] = []
         self.sons: list[str] = []
         self.local = "Prólogo"
+        self.local_apresentado = ""
         self.trilha = "journey"
+        self.trilha_combate = ""
         self.trilha_esconderijo = ""
         self.musicas: set[str] = set()
         self.pocoes_encontro = PocoesMana()
@@ -114,11 +117,17 @@ class Jogo:
         (prova.sucesso if resultado.passou else prova.falha)()
         return resultado
 
+    @property
+    def trilha_atual(self) -> str:
+        return self.trilha_combate or self.trilha_esconderijo or self.trilha
+
     def iniciar_combate(
         self, inimigo: Combatente, vencer: Callable[[], None],
-        morrer: Callable[[], None], fugir: Callable[[], None] | None = None
+        morrer: Callable[[], None], fugir: Callable[[], None] | None = None,
+        *, trilha: str = "",
     ) -> None:
         self.combate = Combate(self.personagem, inimigo, self.sorteio)
+        self.trilha_combate = trilha
         self.pocoes_encontro = PocoesMana()
         self.curas_encontro = Curas()
         self.rodada = 0
@@ -164,6 +173,7 @@ class Jogo:
             fuga()
 
     def encerrar_combate(self) -> None:
+        self.trilha_combate = ""
         self.combate = None
         self.personagem.caido = False
         self.ao_vencer = self.ao_morrer = self.ao_fugir = None
@@ -279,10 +289,15 @@ class Jogo:
             self.som("cura")
             self.narrar(f"A poção recupera {ganho} de Mana.", "ganho")
 
-    def apresentar_local(self, nome: str) -> None:
+    def apresentar_local(self, nome: str) -> bool:
+        """Narra o local quando há uma mudança de cenário."""
+        if self.local_apresentado == nome:
+            return False
+        self.local_apresentado = nome
         titulo, descricao = LOCAIS[nome]
         self.narrar(titulo, "local")
         self.narrar(descricao)
+        return True
 
     def ficha(self) -> list[str]:
         p = self.personagem

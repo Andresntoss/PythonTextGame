@@ -66,11 +66,9 @@ class Mundo:
 
     def regiao(self, nome: str) -> None:
         self.jogo.local = nome
-        self.jogo.apresentar_local(nome)
-        armadura = {"Floresta": "Couro", "Montanha": "Placa", "Caverna": "Pano"}
-        self.jogo.narrar(
-            f"{nome} · Proteção mais comum: {armadura[nome]}.", "local"
-        )
+        if self.jogo.apresentar_local(nome):
+            armadura = {"Floresta": "Couro", "Montanha": "Placa", "Caverna": "Pano"}
+            self.jogo.narrar(f"Proteção mais comum: {armadura[nome]}.", "local")
         faixas = [
             (f"Lv {faixa}", partial(self.preparar, nome, indice),
              indice == 0 or (indice == 1 and self.jogo.capitulo.concluidos > 0),
@@ -195,6 +193,7 @@ class Mundo:
             self.regiao(regiao)
 
     def morrer(self) -> None:
+        self.jogo.mortes += 1
         self.expedicao = None
         self.no_torneio = False
         self.ocupado = False
@@ -206,12 +205,11 @@ class Mundo:
 
     def esconderijo(self) -> None:
         self.jogo.local = "Esconderijo"
-        self.jogo.apresentar_local("Esconderijo")
         c = self.calendario
-        self.jogo.narrar(
-            f"Esconderijo · {c.data} · Mantimentos {c.mantimentos}/{DESCANSOS_MENSAIS}",
-            "local",
-        )
+        if self.jogo.apresentar_local("Esconderijo"):
+            self.jogo.narrar(
+                f"{c.data} · Mantimentos {c.mantimentos}/{DESCANSOS_MENSAIS}", "local"
+            )
         precisa_descanso = (
             self.p.vida < self.p.vida_maxima or self.p.estamina < self.p.estamina_maxima
             or self.p.mana < self.p.mana_maxima
@@ -235,7 +233,8 @@ class Mundo:
         mana_anterior = self.p.mana
         self.p.descansar()
         self.p.furia = 0
-        self.jogo.narrar(f"Vida e estamina restauradas. Mana: +{self.p.mana - mana_anterior}.", "ganho")
+        self.jogo.narrar(f"Vida e estamina restauradas. Mana: +{self.p.mana - mana_anterior}. "
+            f"Mantimentos {self.calendario.mantimentos}/{DESCANSOS_MENSAIS}.", "ganho")
         if self.calendario.ciclo != anterior:
             self.jogo.narrar("Começou um novo mês. O quadro da Guilda mudou.", "local")
         self.esconderijo()

@@ -1,5 +1,6 @@
 """Serviços urbanos, comércio e contratos da Guilda."""
 
+from collections import Counter
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -9,7 +10,8 @@ from balanceamento import (
 from conteudo import Contrato
 from falas_bardo import FALAS_BARDO
 from guilda import chave_contrato, ofertas
-from itens import ITENS
+from itens import ITENS, dados_item
+from refino import oferta, sortear_pedido, tentar
 from personagem import Personagem
 
 if TYPE_CHECKING:
@@ -26,6 +28,7 @@ class Cidade:
         self.ciclo_aceite = 0
         self.ultima_semana_bardo = -1
         self.entregues: set[str] = set()
+        self.pedido_refino: Counter[str] = Counter()
 
     @property
     def p(self) -> Personagem:
@@ -38,8 +41,7 @@ class Cidade:
                        ("Banco", self.banco), ("Taverna da Guilda", self.taverna))
 
     def mercado(self) -> None:
-        self.jogo.narrar("Mercado dos Sete Arcos", "local")
-        self.jogo.narrar("Sob toldos gastos, vendedores pesam ervas e empilham rolos de fibra.")
+        self.jogo.apresentar_local("Mercado")
         self.jogo.menu(
             ("Comprar itens", partial(self.loja, False, False)),
             ("Vender itens", partial(self.loja, False, True)),
@@ -50,19 +52,62 @@ class Cidade:
         )
 
     def armeiro(self) -> None:
-        self.jogo.narrar("Armeiro de Valdorna", "local")
-        self.jogo.narrar("Peitorais pendem de ganchos junto ao balcão. O armeiro examina o fio de uma lâmina.")
+        self.jogo.apresentar_local("Armeiro")
         self.jogo.menu(
             ("Comprar equipamento", partial(self.loja, True, False)),
             ("Vender equipamento", partial(self.loja, True, True)),
-            ("Equipar item da mochila", self.equipar), ("Conversar", self.conversar_armeiro),
+            ("Equipar item da mochila", self.equipar), ("Refinar arma", self.refinador),
+            ("Conversar", self.conversar_armeiro),
             ("Voltar", self.abrir),
         )
+
+    def refinador(self) -> None:
+        self.jogo.narrar(
+            "«A cidade está precisando de materiais. Traga os que estão na lista "
+            "e eu tento refinar sua arma. A partir do +4, posso falhar.»"
+        )
+        self.menu_refino()
+
+    def menu_refino(self) -> None:
+        arma = self.p.arma
+        dados = oferta(arma)
+        if dados is None:
+            self.jogo.narrar("Equipe uma arma refinável abaixo de +10.", "aviso")
+            self.jogo.menu(("Voltar ao Armeiro", self.armeiro))
+            return
+        if not self.pedido_refino:
+            self.pedido_refino = sortear_pedido(self.jogo.sorteio)
+        nivel, chance = dados
+        materiais = ", ".join(f"{nome} ×{qtd}" for nome, qtd in self.pedido_refino.items())
+        consequencia = (
+            f" Na falha, a arma volta para +{nivel - 1}." if chance < 100 else ""
+        )
+        self.jogo.narrar(f"{arma} → +{nivel + 1} · {chance}% de chance.{consequencia}")
+        self.jogo.narrar(f"Materiais: {materiais}.")
+        disponivel = self.pedido_refino <= self.p.mochila
+        self.jogo.menu(
+            ("Confirmar refino", self.refinar, disponivel,
+             "" if disponivel else "Faltam materiais"),
+            ("Voltar ao Armeiro", self.armeiro),
+        )
+
+    def refinar(self) -> None:
+        sucesso = tentar(self.p, self.pedido_refino, self.jogo.sorteio)
+        if sucesso is None:
+            return
+        self.pedido_refino = sortear_pedido(self.jogo.sorteio)
+        self.jogo.som("craft")
+        resultado = "Refino bem-sucedido" if sucesso else "Refino falhou"
+        self.jogo.narrar(f"{resultado}. Sua arma agora é {self.p.arma}.",
+                         "ganho" if sucesso else "dano")
+        self.menu_refino()
 
     def loja(self, equipamento: bool, vendendo: bool) -> None:
         voltar = self.armeiro if equipamento else self.mercado
         opcoes = []
-        for nome, item in ITENS.items():
+        nomes = self.p.mochila if vendendo else ITENS
+        for nome in nomes:
+            item = dados_item(nome)
             if (item.categoria in ("arma", "armadura")) != equipamento:
                 continue
             if vendendo and self.p.mochila[nome] > 0:
@@ -94,7 +139,7 @@ class Cidade:
         opcoes = [
             (nome, partial(self.trocar_equipamento, nome))
             for nome, quantidade in self.p.mochila.items()
-            if quantidade and ITENS[nome].categoria in ("arma", "armadura")
+            if quantidade and dados_item(nome).categoria in ("arma", "armadura")
         ]
         self.jogo.menu(*opcoes, ("Voltar", self.armeiro))
 
@@ -140,8 +185,7 @@ class Cidade:
             )
 
     def banco(self) -> None:
-        self.jogo.narrar("Banco de Valdorna", "local")
-        self.jogo.narrar("O escrivão confere os depósitos num livro grosso atrás da grade.")
+        self.jogo.apresentar_local("Banco")
         opcoes = [
             (f"Depositar {n} ouro", partial(self.transferir, n, True))
             for n in sorted({1, 10, self.p.ouro}) if 0 < n <= self.p.ouro
@@ -160,13 +204,15 @@ class Cidade:
         self.banco()
 
     def taverna(self) -> None:
-        self.jogo.narrar("Taverna da Guilda", "local")
-        self.jogo.narrar("O quadro de contratos divide a parede com o banco onde o bardo afina as cordas.")
         self.jogo.local = "Taverna"
-        self.jogo.narrar(
-            "A intendente fecha o livro. «O quadro de contratos muda no início de cada mês.»"
-        )
-        self.jogo.narrar(self.jogo.mundo.calendario.data, "local")
+        if self.jogo.apresentar_local("Taverna"):
+            self.jogo.narrar(
+                "A intendente fecha o livro. «O quadro de contratos muda no início de cada mês.»"
+            )
+            self.jogo.narrar(self.jogo.mundo.calendario.data, "local")
+        self.menu_taverna()
+
+    def menu_taverna(self) -> None:
         if self.contrato:
             status = "pronto para entregar" if self.contrato_pronto else "em andamento"
             self.jogo.narrar(f"{self.contrato.nome} · {status}.")
@@ -201,18 +247,18 @@ class Cidade:
         self.jogo.som("bardo")
         fala = self.jogo.sorteio.choice(FALAS_BARDO)
         self.jogo.narrar(f"O bardo ajeita o instrumento. «{fala}»", "poema")
-        self.taverna()
+        self.menu_taverna()
 
     def aceitar(self, contrato: Contrato) -> None:
         self.contrato = contrato
         self.ciclo_aceite = self.jogo.mundo.calendario.ciclo
         self.jogo.narrar(f"Contrato aceito: {contrato.nome}.")
-        self.taverna()
+        self.menu_taverna()
 
     def abandonar(self) -> None:
         self.contrato = None
         self.contrato_pronto = False
-        self.taverna()
+        self.menu_taverna()
 
     def entregar(self) -> None:
         contrato = self.contrato

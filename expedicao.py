@@ -5,7 +5,8 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    CHANCE_SAQUE, DANO_DESVIO_EVENTO, DANO_FALHA_EVENTO,
+    CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, DANO_DESVIO_MAXIMO,
+    DANO_DESVIO_MINIMO, DANO_FALHA_EVENTO,
     alvo_prova, chance_prova, minimo_prova, xp_encontro,
 )
 from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
@@ -15,6 +16,14 @@ from rolagens import Prova
 
 if TYPE_CHECKING:
     from mundo import Mundo
+
+DESVIOS = (
+    "Contornar pelo caminho difícil",
+    "Seguir pelo terreno irregular",
+    "Dar a volta pelo trecho mais íngreme",
+    "Desviar pela passagem estreita",
+    "Tomar o caminho mais áspero",
+)
 
 
 class Expedicao:
@@ -50,6 +59,7 @@ class Expedicao:
             adicionais = [evento for evento in buscas if not (meio.inimigo and evento.inimigo)]
             extras = (sorteio.choice(travessias), sorteio.choice(adicionais))
         self.eventos = (primeira, meio, *extras, final)
+        self.desvios: dict[int, tuple[str, int]] = {}
 
     @property
     def evento(self) -> Evento:
@@ -81,19 +91,23 @@ class Expedicao:
         minimo, alvo = self.prova()
         valor = self.jogo.personagem.atributos[evento.atributo]
         detalhe = (
-            f"Mín. {evento.atributo} {minimo} · {chance_prova(alvo)}% · −{DANO_FALHA_EVENTO} PV se falhar"
-            if alvo is not None else f"Requer {evento.atributo} {minimo} · você tem {valor}"
+            f"{evento.atributo} {valor} de {minimo} · Chance {chance_prova(alvo)}% "
+            f"· Falha −{DANO_FALHA_EVENTO} PV"
+            if alvo is not None else f"Requer {evento.atributo} {minimo - 1} · você tem {valor}"
         )
+        rotulo_desvio, dano_desvio = self.desvio_da_etapa()
         opcoes = [
             (ACOES_ATRIBUTO[evento.atributo], self.testar_atributo, alvo is not None, detalhe),
-            ("Contornar pelo terreno difícil", self.desviar, True,
-             f"−{DANO_DESVIO_EVENTO} PV garantidos"),
+            (rotulo_desvio, self.desviar, True, f"−{dano_desvio} PV garantidos"),
         ]
         if evento.enigma and not self.tentou_enigma:
             opcoes[0:0] = [
                 (f"Escolher: {resposta}", partial(self.resolver_enigma, resposta))
                 for resposta in evento.enigma
             ]
+        if evento.uso_tocha:
+            opcoes.insert(0, (evento.uso_tocha, self.usar_tocha, self.pode_usar_tocha(),
+                              "Consome 1 Tocha"))
         if evento.item == "Corda":
             opcoes.insert(0, ("Recolher a corda", self.recolher_corda))
         if evento.item == "Bandagem":
@@ -145,11 +159,22 @@ class Expedicao:
         )
         self.concluir_etapa()
 
+    def pode_usar_tocha(self) -> bool:
+        return self.tem_item("Tocha") or self.jogo.personagem.arma == "Tocha"
+
+    def usar_tocha(self) -> None:
+        if not self.evento.uso_tocha or not self.pode_usar_tocha():
+            return
+        if not self.consumir("Tocha"):
+            self.jogo.personagem.arma = None
+        self.jogo.narrar(f"{self.evento.uso_tocha}. Você gasta uma tocha e supera o obstáculo.")
+        self.concluir_etapa()
+
     def prova(self) -> tuple[int, int | None]:
         minimo = minimo_prova(self.nivel, self.evento.dificuldade)
         base = 14 if self.final or self.evento.dificuldade > 0 else 11
         valor = self.jogo.personagem.atributos[self.evento.atributo]
-        return minimo, alvo_prova(valor, minimo, base)
+        return minimo, alvo_prova(valor, minimo, base, alvo_abaixo=18 if base == 14 else 14)
 
     def testar_atributo(self) -> None:
         _, alvo = self.prova()
@@ -173,8 +198,19 @@ class Expedicao:
             DANO_FALHA_EVENTO, "Você atravessa, mas o terreno cobra seu preço."
         )
 
+    def desvio_da_etapa(self) -> tuple[str, int]:
+        if self.etapa not in self.desvios:
+            sorteio = self.jogo.sorteio
+            anterior = self.desvios.get(self.etapa - 1, ("", 0))[0]
+            frases = [frase for frase in DESVIOS if frase != anterior]
+            self.desvios[self.etapa] = (
+                sorteio.choice(frases), sorteio.randint(DANO_DESVIO_MINIMO, DANO_DESVIO_MAXIMO),
+            )
+        return self.desvios[self.etapa]
+
     def desviar(self) -> None:
-        self.vencer_com_dano(DANO_DESVIO_EVENTO, "O desvio leva a um trecho áspero e você se machuca.")
+        _, dano = self.desvio_da_etapa()
+        self.vencer_com_dano(dano, "O desvio cobra seu preço.")
 
     def vencer_com_dano(self, dano: int, texto: str) -> None:
         p = self.jogo.personagem
@@ -206,7 +242,9 @@ class Expedicao:
         nivel = nivel if nivel is not None else min(self.limite_nivel, self.nivel + int(self.final))
         tipo = "final" if self.final else tipo
         self.xp += xp_encontro(nivel, self.jogo.personagem.nivel, tipo)
-        if self.jogo.sorteio.random() < CHANCE_SAQUE:
+        if self.jogo.sorteio.randrange(1000) < CHANCE_BANDAGEM_POR_MIL:
+            self.mundo.oferecer_achado("Bandagem", self.avancar, self.saques)
+        elif self.evento.saque and self.jogo.sorteio.random() < CHANCE_SAQUE:
             item = self.jogo.sorteio.choice(self.evento.saque)
             self.mundo.achado_vendavel(item, self.avancar, self.saques)
         else:

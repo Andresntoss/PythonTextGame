@@ -177,7 +177,7 @@ class CapituloUm:
 
     def chefe(self) -> None:
         self.lutar("Capitão do entreposto", 12, 400, 4, "Espada simples",
-                   "Peitoral de placa", self.despachos, chefe=True)
+                   "Peitoral de placa", self.despachos, chefe=True, trilha="battle")
 
     def despachos(self) -> None:
         origem = self.jogo.personagem.origem
@@ -310,10 +310,14 @@ class CapituloUm:
         prova = Prova(texto, atributo, valor, alvo, sucesso, falha)
         return texto, partial(self.jogo.solicitar_dado, prova), True, detalhe
 
-    def lutar(self, nome, nivel, vida, forca, arma, armadura, vitoria, chefe=False) -> None:
+    def lutar(
+        self, nome, nivel, vida, forca, arma, armadura, vitoria, chefe=False,
+        *, trilha: str = "",
+    ) -> None:
         inimigo = criar_inimigo(nome, nivel, vida, forca, arma, armadura)
-        self.jogo.trilha = "boss" if chefe else "battle"
-        self.jogo.iniciar_combate(inimigo, vitoria, self.derrota, self.sair)
+        if not trilha:
+            self.jogo.trilha = "boss" if chefe else "battle"
+        self.jogo.iniciar_combate(inimigo, vitoria, self.derrota, self.sair, trilha=trilha)
 
     def derrota(self) -> None:
         self.ativo = False

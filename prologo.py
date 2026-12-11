@@ -163,6 +163,7 @@ class Prologo:
             self.jogo.narrar(texto, "aviso")
 
     def derrota(self) -> None:
+        self.jogo.mortes += 1
         self.jogo.narrar("Você cai antes de escapar da caverna.")
         self.jogo.menu(("Tentar de novo desde a caverna", self.tentar_de_novo))
 

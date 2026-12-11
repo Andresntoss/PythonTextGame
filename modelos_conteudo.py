@@ -16,6 +16,7 @@ class Evento:
     enigma: tuple[str, ...] = ()
     solucao: str = ""
     dificuldade: int = 0
+    uso_tocha: str = ""
 
 
 @dataclass(frozen=True)

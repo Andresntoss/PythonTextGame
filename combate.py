@@ -9,7 +9,7 @@ from balanceamento import (
     chance_critico, chance_esquiva,
     RECUPERACAO_ESTAMINA, VANTAGENS,
 )
-from itens import ITENS
+from itens import dados_item, separar_refino
 from magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
 from inimigos import descrever_intencao
 from personagem import Combatente, Personagem
@@ -22,7 +22,9 @@ def calcular_dano(
     base = magia.base_dano if magia else ACOES_COMBATE[acao][1]
     atributo = magia.atributo if magia else "FOR"
     dano = ESCALA_VIDA * (base + atacante.atributos[atributo] // 2)
-    arma = ITENS[atacante.arma] if atacante.arma and not magia else None
+    arma = dados_item(atacante.arma) if atacante.arma and not magia else None
+    if arma and atacante.arma:
+        dano += separar_refino(atacante.arma)[1]
     armadura = alvo.tipo_protecao
     tipo = atacante.tipo_ataque if not magia else "—"
     vantagem = VANTAGENS.get(tipo, {}).get(armadura, 100)

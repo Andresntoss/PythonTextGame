@@ -1,4 +1,4 @@
-# RPG de texto — Versão 4
+# RPG de texto — Versão 4.1
 
 Extraia o ZIP em uma pasta nova e abra-a no VS Code. No Windows, use Python
 3.10 ou superior com Tkinter. No terminal:
@@ -37,7 +37,7 @@ para o golpe, com a proteção e as vantagens do equipamento.
 Bandagem cura 45 PV e a Poção de cura cura 65 PV. Elas compartilham três
 usos por incursão. A Poção de mana custa 21 de ouro, restaura até 10 de Mana
 e tem seu próprio limite de três usos. Consumíveis não gastam a ação no
-combate. O descanso restaura 20% da Mana máxima e a meditação restaura
+combate. O descanso restaura até 5 de Mana e a meditação restaura
 tudo em troca de uma Seda lunar.
 
 No Santuário, cada guardião do Torneio da Centelha cobra duas Sedas lunares.
@@ -48,6 +48,19 @@ início de cada uma das próximas três rodadas).
 Provações mostram o requisito e a chance antes da rolagem de d20. A janela
 Características exibe os efeitos dos seis atributos, equipamentos e contratos.
 O Esconderijo guarda a lista de Conquistas.
+
+## Provações e refino
+
+Em expedições, você pode tentar uma provação com um ponto abaixo do atributo
+de referência. Nesse caso, a chance é de 35% na comum e 15% na difícil ou
+final. O desvio mostra uma perda garantida entre 6 e 13 PV, sorteada uma vez
+por etapa. Alguns obstáculos permitem gastar uma Tocha para passar sem
+rolagem. Tochas e Bandagens podem aparecer como saque provisório.
+
+No Armeiro, equipe a arma que deseja refinar. Cada tentativa consome cinco
+unidades de materiais comuns sorteadas com repetição. O pedido só muda depois
+da tentativa. Uma falha reduz o refino da peça em um nível. O refino vale até
++10 e acrescenta um ponto de dano físico por nível antes dos modificadores.
 
 ## Organização
 
@@ -71,5 +84,5 @@ python -m pip install -r requirements.txt pyinstaller
 .\Gerar-executavel.ps1
 ```
 
-Por padrão, o script gera build e dist na pasta irmã RPG-v4-executavel.
+Por padrão, o script gera build e dist na pasta irmã RPG-v4.1-executavel.
 Para distribuir, compacte a pasta dist/RPGDeTexto inteira.

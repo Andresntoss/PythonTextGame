@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from balanceamento import ESCALA_VIDA, FURIA_MAXIMA, chance_critico, chance_duplicar, chance_esquiva
 from guilda import regiao_contrato
-from itens import ITENS
+from itens import dados_item
 
 ATRIBUTOS = {
     "FOR": ("Força", "Aumenta o dano físico e ajuda nos testes de força."),
@@ -68,7 +68,7 @@ def mostrar_barras(barras, p) -> None:
 def arma_texto(arma: str | None) -> str:
     if not arma:
         return "Desarmado"
-    item = ITENS[arma]
+    item = dados_item(arma)
     bonus = f" · {item.golpe} +{item.bonus}%" if item.golpe else ""
     return f"{arma} ({item.dano}){bonus}"
 

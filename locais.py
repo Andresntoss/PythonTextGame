@@ -1,6 +1,22 @@
 """Nomes e descrições apresentados ao entrar nos destinos."""
 
 LOCAIS = {
+    "Mercado": (
+        "Mercado dos Sete Arcos",
+        "Sob toldos gastos, vendedores pesam ervas e empilham rolos de fibra.",
+    ),
+    "Armeiro": (
+        "Armeiro de Valdorna",
+        "Peitorais pendem de ganchos junto ao balcão. O armeiro examina o fio de uma lâmina.",
+    ),
+    "Banco": (
+        "Banco de Valdorna",
+        "O escrivão confere os depósitos num livro grosso atrás da grade.",
+    ),
+    "Taverna": (
+        "Taverna da Guilda",
+        "O quadro de contratos divide a parede com o banco onde o bardo afina as cordas.",
+    ),
     "Cidade": (
         "Valdorna, a cidade dos Sete Arcos",
         "As caravanas atravessam os arcos de pedra rumo ao mercado. Sob as arcadas, "

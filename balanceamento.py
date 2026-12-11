@@ -77,7 +77,11 @@ def perda_xp(nivel: int) -> int:
 
 CHANCE_MATERIAL_RARO = 0.20
 DANO_FALHA_EVENTO = 15
-DANO_DESVIO_EVENTO = 8
+DANO_DESVIO_MINIMO = 6
+DANO_DESVIO_MAXIMO = 13
+CHANCE_BANDAGEM_POR_MIL = 50
+CHANCES_REFINO = (100, 100, 100, 90, 75, 50, 35, 30, 25, 15)
+UNIDADES_REFINO = 5
 FORCA_GRADE = 4
 AGILIDADE_ABERTURA = 4
 XP_CONTRATO_POR_NIVEL = 45
@@ -94,7 +98,7 @@ def parametros_adversario(nivel: int, final: bool) -> tuple[int, int]:
 MANA_BASE = 5
 PRECO_POCAO_MANA = 21
 LIMITE_POCOES_MANA = 3
-DESCANSO_MANA_PERCENTUAL = 20
+MANA_POR_DESCANSO = 5
 ESTAMINA_PROLOGO = 50
 DANO_CRITICO_PERCENTUAL = 150
 
@@ -121,9 +125,12 @@ def minimo_prova(nivel: int, dificuldade: int = 0) -> int:
     return max(1, base + dificuldade)
 
 
-def alvo_prova(atributo: int, minimo: int, alvo_base: int = 11) -> int | None:
+def alvo_prova(
+    atributo: int, minimo: int, alvo_base: int = 11, *,
+    alvo_abaixo: int | None = None,
+) -> int | None:
     if atributo < minimo:
-        return None
+        return alvo_abaixo if atributo == minimo - 1 else None
     return max(5, alvo_base - 2 * (atributo - minimo))
 
 
