@@ -11,6 +11,7 @@ from balanceamento import (
     DESCANSOS_MENSAIS, FURIA_MAXIMA, MANA_BASE, MAX_FORRAGEIO,
 )
 from calendario import Calendario
+from estalo import VITORIAS_ANTES_TRAPACA
 from guilda import CATALOGO, LIMITE_QUADRO
 from itens import dados_item, espacos_ocupados
 from jogo import Jogo
@@ -107,6 +108,7 @@ class Salvamento:
             "entregues": sorted(cidade.entregues),
             "ultima_semana_bardo": cidade.ultima_semana_bardo,
             "pedido_refino": dict(cidade.pedido_refino),
+            "sequencia_estalo": cidade.estalo.sequencia,
         }
 
     def carregar(self, slot: int) -> Jogo:
@@ -194,6 +196,10 @@ class Salvamento:
         mundo.forrageios = inteiro(dados, "forrageios", 0, MAX_FORRAGEIO)
         mundo.ultima_situacao = dict(dados["ultimas_situacoes"])
         cidade = mundo.cidade
+        if "sequencia_estalo" in dados:
+            cidade.estalo.sequencia = inteiro(
+                dados, "sequencia_estalo", 0, VITORIAS_ANTES_TRAPACA
+            )
         cidade.pedido_refino = validar_pedido(dados.get("pedido_refino", {}))
         contrato = dados["contrato"]
         cidade.contrato = CATALOGO[contrato] if contrato is not None else None

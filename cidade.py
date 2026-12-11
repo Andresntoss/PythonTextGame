@@ -8,6 +8,7 @@ from balanceamento import (
     BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
 )
 from conteudo import Contrato
+from estalo import Estalo
 from falas_bardo import FALAS_BARDO
 from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from itens import ITENS, dados_item
@@ -23,6 +24,7 @@ class Cidade:
 
     def __init__(self, jogo: "Jogo") -> None:
         self.jogo = jogo
+        self.estalo = Estalo(jogo)
         self.contrato: Contrato | None = None
         self.contrato_pronto = False
         self.ciclo_aceite = 0
@@ -47,6 +49,7 @@ class Cidade:
         self.jogo.menu(
             ("Comprar itens", partial(self.loja, False, False)),
             ("Vender itens", partial(self.loja, False, True)),
+            ("Jogar Estalo", self.estalo.abrir),
             (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro + 10 Fibras", self.bolsa,
              self.p.capacidade == 4 and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
             ("Produzir mochila reforçada", self.receita, self.p.capacidade == 8),

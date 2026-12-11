@@ -5,11 +5,13 @@ from pathlib import Path
 from tkinter import ttk
 
 from balanceamento import chance_prova
+from estalo import Estalo, LIMITE_ESTALO
 
 ARTE = Path(__file__).resolve().parent / "arte_dado"
 QUADROS = 12
 CELULA = 192
 TEMPO_QUADRO_MS = 42
+INTERVALO_BANCA_MS = 1000
 
 
 class PainelDado(ttk.LabelFrame):
@@ -21,6 +23,7 @@ class PainelDado(ttk.LabelFrame):
         self.atualizar_janela = atualizar
         self.tocar = tocar
         self.animando = False
+        self.timer_banca: str | None = None
         self.faces = {}
         self.quadros = []
         self.carregar_arte()
@@ -58,6 +61,10 @@ class PainelDado(ttk.LabelFrame):
         if self.animando:
             return
         prova = self.jogo.prova_pendente
+        estalo = self.jogo.mundo.cidade.estalo
+        if estalo.visivel and prova is None:
+            self.mostrar_estalo(estalo)
+            return
         ultimo = self.jogo.resultado_dado
         estado = "normal" if prova else "disabled"
         self.rolar.config(state=estado)
@@ -89,7 +96,34 @@ class PainelDado(ttk.LabelFrame):
             self.situacao.config(text="Nenhuma rolagem pendente")
             self.resultado.config(text="")
 
+    def mostrar_estalo(self, estalo: Estalo) -> None:
+        self.rolar.config(state="normal" if estalo.jogador_pode_rolar else "disabled")
+        self.voltar.config(state="disabled")
+        dado = estalo.ultimo_dado
+        figura = self.faces.get(dado or 20)
+        self.imagem.config(image=figura or "", text="" if figura else f"d20 · {dado or '—'}")
+        if dado is None and not estalo.ativo:
+            self.situacao.config(text="Estalo · Dado Torto")
+        else:
+            self.situacao.config(
+                text=f"Estalo · Você {estalo.total}/{LIMITE_ESTALO} · Banca {estalo.total_banca}"
+            )
+        self.resultado.config(text=f"{estalo.lado} · {dado}" if dado else "", foreground="#263238")
+        if estalo.vez_da_banca and self.timer_banca is None:
+            self.timer_banca = self.after(INTERVALO_BANCA_MS, self.rolar_banca, estalo)
+
+    def rolar_banca(self, estalo: Estalo) -> None:
+        self.timer_banca = None
+        estalo.rolar_banca()
+        self.atualizar_janela()
+
     def iniciar(self) -> None:
+        estalo = self.jogo.mundo.cidade.estalo
+        if estalo.ativo:
+            if estalo.jogador_pode_rolar and not self.animando:
+                estalo.rolar()
+                self.atualizar_janela()
+            return
         if self.animando or self.jogo.prova_pendente is None:
             return
         self.animando = True

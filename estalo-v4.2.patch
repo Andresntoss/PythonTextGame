@@ -1,0 +1,290 @@
+--- a/estalo.py
++++ b/estalo.py
+@@ -0,0 +1,124 @@
++"""Estalo, o jogo de dados conhecido no Mercado como Dado Torto."""
++
++from typing import TYPE_CHECKING
++
++if TYPE_CHECKING:
++    from jogo import Jogo
++
++LIMITE_ESTALO = 41
++VALOR_APOSTA = 5
++PREMIO_ESTALO = 2 * VALOR_APOSTA
++VITORIAS_ANTES_TRAPACA = 3
++
++REGRAS_ESTALO = (
++    "O mercador afasta a balança e põe um dado de vinte faces no balcão.\n\n"
++    "«Cinco moedas pra entrar. Você começa do zero e vai somando o que sair no dado. "
++    "Depois de cada lance, escolhe se rola de novo ou se para. "
++    "O melhor total é quarenta e um. Passou disso, a aposta é minha.»\n\n"
++    "«Quando você parar, é a minha vez. Eu rolo até alcançar sua conta ou passar dela. "
++    "Empatou, a banca leva. Se eu passar de quarenta e um, você leva dez moedas, "
++    "contando as cinco que botou.»\n\n"
++    "Um freguês no banco ao lado ergue os olhos. «Ganhei três seguidas ontem.»\n"
++    "O mercador guarda o dado na palma da mão. «Pois é. Da quarta você nunca fala.»\n"
++    "O freguês vira a caneca. «Por isso que a gente chama de Dado Torto.»"
++)
++
++
++class Estalo:
++    """Controla uma aposta por vez e guarda a sequência de vitórias."""
++
++    def __init__(self, jogo: "Jogo") -> None:
++        self.jogo = jogo
++        self.sequencia = 0
++        self.ativo = False
++        self.visivel = False
++        self.total = 0
++        self.total_banca = 0
++        self.ultimo_dado: int | None = None
++        self.lado = ""
++
++    def abrir(self) -> None:
++        if self.ativo:
++            return
++        self.visivel = True
++        self.ultimo_dado = None
++        self.jogo.narrar("Estalo · Dado Torto", "local")
++        self.jogo.narrar(REGRAS_ESTALO)
++        self.menu_aposta()
++
++    def menu_aposta(self) -> None:
++        tem_ouro = self.jogo.personagem.ouro >= VALOR_APOSTA
++        self.jogo.menu(
++            (f"Apostar {VALOR_APOSTA} moedas", self.apostar, tem_ouro,
++             "" if tem_ouro else "Ouro insuficiente"),
++            ("Voltar ao Mercado", self.voltar),
++        )
++
++    def apostar(self) -> None:
++        personagem = self.jogo.personagem
++        if self.ativo or personagem.ouro < VALOR_APOSTA:
++            return
++        personagem.ouro -= VALOR_APOSTA
++        self.ativo = True
++        self.total = self.total_banca = 0
++        self.ultimo_dado = None
++        self.jogo.narrar(f"Você põe {VALOR_APOSTA} moedas no balcão. O dado é seu.", "local")
++        self.menu_rodada()
++
++    def menu_rodada(self) -> None:
++        self.jogo.menu(
++            ("Rolar d20", self.rolar, True, f"Seu total: {self.total}/{LIMITE_ESTALO}"),
++            ("Parar", self.parar, self.total > 0),
++        )
++
++    def registrar_dado(self, lado: str, valor: int, total: int) -> None:
++        self.lado, self.ultimo_dado = lado, valor
++        self.jogo.narrar(f"{lado} · d20: {valor} · Total {total}/{LIMITE_ESTALO}.")
++
++    def rolar(self) -> None:
++        if not self.ativo:
++            return
++        dado = self.jogo.sorteio.randint(1, 20)
++        self.total += dado
++        self.jogo.som("dado")
++        self.registrar_dado("Você", dado, self.total)
++        if self.total > LIMITE_ESTALO:
++            self.concluir(False, "Você passou de 41.")
++        else:
++            self.menu_rodada()
++
++    def parar(self) -> None:
++        if not self.ativo or not self.total:
++            return
++        trapaca = self.sequencia >= VITORIAS_ANTES_TRAPACA
++        self.jogo.narrar(f"Você para com {self.total}. A banca toma o dado.", "local")
++        if trapaca:
++            self.jogo.narrar("O mercador baixa a mão atrás do balcão por um instante.", "aviso")
++        while self.total_banca < self.total:
++            dado = self.jogo.sorteio.randint(1, 20)
++            if trapaca:
++                dado = min(dado, LIMITE_ESTALO - self.total_banca)
++            self.total_banca += dado
++            self.registrar_dado("Banca", dado, self.total_banca)
++        if self.total_banca > LIMITE_ESTALO:
++            self.concluir(True, "A banca passou de 41.")
++        elif self.total_banca == self.total:
++            self.concluir(False, "Empate.")
++        else:
++            self.concluir(False, "A banca superou seu total.")
++
++    def concluir(self, vitoria: bool, motivo: str) -> None:
++        self.ativo = False
++        if vitoria:
++            self.sequencia += 1
++            self.jogo.personagem.ouro += PREMIO_ESTALO
++            self.jogo.narrar(f"{motivo} Você recebe {PREMIO_ESTALO} moedas.", "ganho")
++        else:
++            self.sequencia = 0
++            self.jogo.narrar(f"{motivo} A banca fica com a aposta.", "dano")
++        self.menu_aposta()
++
++    def voltar(self) -> None:
++        if not self.ativo:
++            self.visivel = False
++            self.jogo.mundo.cidade.mercado()
+--- a/cidade.py
++++ b/cidade.py
+@@ -9,4 +9,5 @@
+ )
+ from conteudo import Contrato
++from estalo import Estalo
+ from falas_bardo import FALAS_BARDO
+ from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
+@@ -24,4 +25,5 @@
+     def __init__(self, jogo: "Jogo") -> None:
+         self.jogo = jogo
++        self.estalo = Estalo(jogo)
+         self.contrato: Contrato | None = None
+         self.contrato_pronto = False
+@@ -48,4 +50,5 @@
+             ("Comprar itens", partial(self.loja, False, False)),
+             ("Vender itens", partial(self.loja, False, True)),
++            ("Jogar Estalo", self.estalo.abrir),
+             (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro + 10 Fibras", self.bolsa,
+              self.p.capacidade == 4 and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
+--- a/mundo.py
++++ b/mundo.py
+@@ -53,9 +53,10 @@
+             self.liberado and self.expedicao is None
+             and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
+-            and self.jogo.prova_pendente is None
++            and not self.cidade.estalo.ativo and self.jogo.prova_pendente is None
+         )
+ 
+     def viajar(self, destino: str) -> None:
+         if self.pode_navegar and destino in self.destinos:
++            self.cidade.estalo.visivel = False
+             self.destinos[destino]()
+ 
+--- a/salvamento.py
++++ b/salvamento.py
+@@ -12,4 +12,5 @@
+ )
+ from calendario import Calendario
++from estalo import VITORIAS_ANTES_TRAPACA
+ from guilda import CATALOGO, LIMITE_QUADRO
+ from itens import dados_item, espacos_ocupados
+@@ -108,4 +109,5 @@
+             "ultima_semana_bardo": cidade.ultima_semana_bardo,
+             "pedido_refino": dict(cidade.pedido_refino),
++            "sequencia_estalo": cidade.estalo.sequencia,
+         }
+ 
+@@ -195,4 +197,8 @@
+         mundo.ultima_situacao = dict(dados["ultimas_situacoes"])
+         cidade = mundo.cidade
++        if "sequencia_estalo" in dados:
++            cidade.estalo.sequencia = inteiro(
++                dados, "sequencia_estalo", 0, VITORIAS_ANTES_TRAPACA
++            )
+         cidade.pedido_refino = validar_pedido(dados.get("pedido_refino", {}))
+         contrato = dados["contrato"]
+--- a/dado_visual.py
++++ b/dado_visual.py
+@@ -6,4 +6,5 @@
+ 
+ from balanceamento import chance_prova
++from estalo import LIMITE_ESTALO
+ 
+ ARTE = Path(__file__).resolve().parent / "arte_dado"
+@@ -59,4 +60,8 @@
+             return
+         prova = self.jogo.prova_pendente
++        estalo = self.jogo.mundo.cidade.estalo
++        if estalo.visivel and prova is None:
++            self.mostrar_estalo(estalo)
++            return
+         ultimo = self.jogo.resultado_dado
+         estado = "normal" if prova else "disabled"
+@@ -90,5 +95,24 @@
+             self.resultado.config(text="")
+ 
++    def mostrar_estalo(self, estalo) -> None:
++        self.rolar.config(state="normal" if estalo.ativo else "disabled")
++        self.voltar.config(state="disabled")
++        dado = estalo.ultimo_dado
++        figura = self.faces.get(dado or 20)
++        self.imagem.config(image=figura or "", text="" if figura else f"d20 · {dado or '—'}")
++        if dado is None and not estalo.ativo:
++            self.situacao.config(text="Estalo · Dado Torto")
++        else:
++            self.situacao.config(
++                text=f"Estalo · Você {estalo.total}/{LIMITE_ESTALO} · Banca {estalo.total_banca}"
++            )
++        self.resultado.config(text=f"{estalo.lado} · {dado}" if dado else "", foreground="#263238")
++
+     def iniciar(self) -> None:
++        estalo = self.jogo.mundo.cidade.estalo
++        if estalo.ativo and not self.animando:
++            estalo.rolar()
++            self.atualizar_janela()
++            return
+         if self.animando or self.jogo.prova_pendente is None:
+             return
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -795,4 +795,61 @@
+         self.assertEqual(len(set(cidade.quadro)), 5)
+ 
++    def test_estalo_paga_vitoria_e_preserva_a_trapaca_no_save(self):
++        jogo = self.escapar()
++        jogo.personagem.ouro = 20
++        jogo.mundo.viajar("Cidade")
++        self.escolher(jogo, "Mercado")
++        self.escolher(jogo, "Jogar Estalo")
++
++        def partida(atual):
++            dados = iter((20, 20, 1, 20, 20, 20))
++            atual.sorteio.randint = lambda a, b: next(dados)
++            self.escolher(atual, "Apostar")
++            self.assertFalse(atual.pode_salvar)
++            self.assertFalse(atual.mundo.pode_navegar)
++            for _ in range(3):
++                self.escolher(atual, "Rolar d20")
++            self.escolher(atual, "Parar")
++
++        for _ in range(3):
++            partida(jogo)
++        estalo = jogo.mundo.cidade.estalo
++        self.assertEqual((estalo.total, estalo.sequencia, jogo.personagem.ouro), (41, 3, 35))
++        with TemporaryDirectory() as pasta:
++            saves = Salvamento(Path(pasta))
++            saves.salvar(1, jogo)
++            carregado = saves.carregar(1)
++            self.escolher(carregado, "Mercado")
++            self.escolher(carregado, "Jogar Estalo")
++            partida(carregado)
++            estalo = carregado.mundo.cidade.estalo
++            self.assertEqual((estalo.total, estalo.total_banca), (41, 41))
++            self.assertEqual((estalo.sequencia, carregado.personagem.ouro), (0, 30))
++            partida(carregado)
++            self.assertEqual((estalo.sequencia, carregado.personagem.ouro), (1, 35))
++
++    def test_estalo_bloqueia_aposta_sem_ouro_e_perde_ao_estourar(self):
++        jogo = self.escapar()
++        jogo.personagem.ouro = 4
++        jogo.mundo.viajar("Cidade")
++        self.escolher(jogo, "Mercado")
++        self.escolher(jogo, "Jogar Estalo")
++        self.assertFalse(jogo.opcoes[0].habilitada)
++        estalo = jogo.mundo.cidade.estalo
++        estalo.apostar()
++        self.assertFalse(estalo.ativo)
++        self.assertEqual(jogo.personagem.ouro, 4)
++        jogo.personagem.ouro = 5
++        estalo.menu_aposta()
++        self.escolher(jogo, "Apostar")
++        jogo.sorteio.randint = lambda a, b: 20
++        for _ in range(3):
++            self.escolher(jogo, "Rolar d20")
++        self.assertEqual((estalo.total, estalo.total_banca, jogo.personagem.ouro), (60, 0, 0))
++        self.assertFalse(estalo.ativo)
++        self.assertIn("passou de 41", jogo.historico[-1])
++        self.escolher(jogo, "Voltar ao Mercado")
++        self.assertFalse(estalo.visivel)
++
+     def test_morte_mantem_mana_e_capitulo(self):
+         jogo = self.escapar()

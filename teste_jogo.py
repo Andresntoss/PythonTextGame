@@ -794,6 +794,78 @@ class TesteJogo(unittest.TestCase):
         self.assertNotIn(quadro[1], cidade.quadro)
         self.assertEqual(len(set(cidade.quadro)), 5)
 
+    def test_estalo_paga_vitoria_e_preserva_a_trapaca_no_save(self):
+        jogo = self.escapar()
+        jogo.personagem.ouro = 20
+        jogo.mundo.viajar("Cidade")
+        self.escolher(jogo, "Mercado")
+        self.escolher(jogo, "Jogar Estalo")
+
+        def partida(atual):
+            dados = iter((20, 20, 1, 20, 20, 20))
+            atual.sorteio.randint = lambda a, b: next(dados)
+            self.escolher(atual, "Apostar")
+            self.assertFalse(atual.pode_salvar)
+            self.assertFalse(atual.mundo.pode_navegar)
+            for _ in range(3):
+                self.escolher(atual, "Rolar d20")
+            estalo = atual.mundo.cidade.estalo
+            self.escolher(atual, "Parar")
+            self.assertTrue(estalo.vez_da_banca)
+            self.assertFalse(atual.pode_salvar)
+            self.assertEqual(estalo.total_banca, 0)
+            self.assertFalse(atual.opcoes)
+            estalo.rolar()
+            self.assertEqual(estalo.total, 41)
+            for total in (20, 40):
+                sons_antes = atual.sons.count("dado")
+                estalo.rolar_banca()
+                self.assertEqual(estalo.total_banca, total)
+                self.assertEqual(atual.sons.count("dado"), sons_antes + 1)
+                self.assertTrue(estalo.vez_da_banca)
+            estalo.rolar_banca()
+            self.assertFalse(estalo.vez_da_banca)
+
+        for _ in range(3):
+            partida(jogo)
+        estalo = jogo.mundo.cidade.estalo
+        self.assertEqual((estalo.total, estalo.sequencia, jogo.personagem.ouro), (41, 3, 35))
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            carregado = saves.carregar(1)
+            self.escolher(carregado, "Mercado")
+            self.escolher(carregado, "Jogar Estalo")
+            partida(carregado)
+            estalo = carregado.mundo.cidade.estalo
+            self.assertEqual((estalo.total, estalo.total_banca), (41, 41))
+            self.assertEqual((estalo.sequencia, carregado.personagem.ouro), (0, 30))
+            partida(carregado)
+            self.assertEqual((estalo.sequencia, carregado.personagem.ouro), (1, 35))
+
+    def test_estalo_bloqueia_aposta_sem_ouro_e_perde_ao_estourar(self):
+        jogo = self.escapar()
+        jogo.personagem.ouro = 4
+        jogo.mundo.viajar("Cidade")
+        self.escolher(jogo, "Mercado")
+        self.escolher(jogo, "Jogar Estalo")
+        self.assertFalse(jogo.opcoes[0].habilitada)
+        estalo = jogo.mundo.cidade.estalo
+        estalo.apostar()
+        self.assertFalse(estalo.ativo)
+        self.assertEqual(jogo.personagem.ouro, 4)
+        jogo.personagem.ouro = 5
+        estalo.menu_aposta()
+        self.escolher(jogo, "Apostar")
+        jogo.sorteio.randint = lambda a, b: 20
+        for _ in range(3):
+            self.escolher(jogo, "Rolar d20")
+        self.assertEqual((estalo.total, estalo.total_banca, jogo.personagem.ouro), (60, 0, 0))
+        self.assertFalse(estalo.ativo)
+        self.assertIn("passou de 41", jogo.historico[-1])
+        self.escolher(jogo, "Voltar ao Mercado")
+        self.assertFalse(estalo.visivel)
+
     def test_morte_mantem_mana_e_capitulo(self):
         jogo = self.escapar()
         jogo.personagem.mana = 1
