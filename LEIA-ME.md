@@ -1,16 +1,17 @@
-# RPG de texto — Capítulo 1
+# RPG de texto — Versão 4
 
 Extraia o ZIP em uma pasta nova e abra-a no VS Code. No Windows, use Python
 3.10 ou superior com Tkinter. No terminal:
 
 ```powershell
 python -m pip install -r requirements.txt
-python janela.py
+python RPG.py
 ```
 
 O jogo também abre sem Pygame, com áudio desativado. Os áudios em `sons/`
-acompanham o código. O Esconderijo permite ouvir as faixas da campanha, e
-duas delas são desbloqueadas na entrega dos respectivos contratos.
+acompanham o código. O Esconderijo permite escolher a trilha que toca enquanto você navega.
+Duas faixas são desbloqueadas na entrega dos contratos. Use os botões
+separados para silenciar música ou áudio de ambiente e efeitos.
 
 ## Campanha e saves
 
@@ -28,11 +29,21 @@ As provas finais devem ser apresentadas à Guilda.
 
 ## Mana e combate
 
-Mana máxima é 5 + INT. Centelha custa 8 de Mana. Poção de mana custa 21
-de ouro, recupera metade da capacidade e pode ser usada até três vezes
-por expedição. Beber em combate usa a ação do jogador. Cada descanso dá
-20% da capacidade de mana, e meditar no Santuário consome uma Seda lunar
-para preencher a barra.
+Os ataques rolam d20 automaticamente. O adversário anuncia a próxima ação
+antes de você escolher a sua. No 1 natural o atacante aplica 75% do dano
+e cai. No 20 natural ou crítico de Sorte, aplica 150% do dano calculado
+para o golpe, com a proteção e as vantagens do equipamento.
+
+Bandagem cura 45 PV e a Poção de cura cura 65 PV. Elas compartilham três
+usos por incursão. A Poção de mana custa 21 de ouro, restaura até 10 de Mana
+e tem seu próprio limite de três usos. Consumíveis não gastam a ação no
+combate. O descanso restaura 20% da Mana máxima e a meditação restaura
+tudo em troca de uma Seda lunar.
+
+No Santuário, cada guardião do Torneio da Centelha cobra duas Sedas lunares.
+A vitória ensina Centelha (8 de Mana), Véu (7, reduz 25% do dano por três
+rodadas, incluindo a conjuração) ou Veneno (6, causa 15 + INT de dano no
+início de cada uma das próximas três rodadas).
 
 Provações mostram o requisito e a chance antes da rolagem de d20. A janela
 Características exibe os efeitos dos seis atributos, equipamentos e contratos.
@@ -43,7 +54,7 @@ O Esconderijo guarda a lista de Conquistas.
 - `capitulo_1.py`: cenas da campanha e progressão narrativa.
 - `conteudo.py`, `regiao_*.py`, `origens.py`: expedições, contratos e estrofes.
 - `balanceamento.py`, `combate.py`, `magias.py`: regras de jogo.
-- `janela.py`, `ficha_visual.py`, `audio.py`: interface, ficha e som.
+- `RPG.py`, `ficha_visual.py`, `audio.py`: interface, ficha e som.
 - `salvamento.py`: slots JSON e migração.
 
 Para verificar as regras sem abrir a janela, rode:
@@ -51,3 +62,14 @@ Para verificar as regras sem abrir a janela, rode:
 ```powershell
 python -m unittest -v teste_jogo
 ```
+
+
+## Executável no Windows
+
+```powershell
+python -m pip install -r requirements.txt pyinstaller
+.\Gerar-executavel.ps1
+```
+
+Por padrão, o script gera build e dist na pasta irmã RPG-v4-executavel.
+Para distribuir, compacte a pasta dist/RPGDeTexto inteira.

@@ -3,7 +3,10 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from balanceamento import LIMITE_POCOES_MANA
+from balanceamento import (
+    CURA_BANDAGEM, CURA_POCAO, LIMITE_BANDAGENS, LIMITE_POCOES_MANA,
+    RECUPERACAO_POCAO_MANA,
+)
 from personagem import Personagem
 
 POCAO = "Poção de mana"
@@ -36,4 +39,28 @@ def beber(personagem: Personagem, origem: Counter[str]) -> int:
     if not pode_beber(personagem) or not origem[POCAO]:
         return 0
     origem[POCAO] -= 1
-    return personagem.restaurar_mana(max(1, personagem.mana_maxima // 2))
+    return personagem.restaurar_mana(RECUPERACAO_POCAO_MANA)
+
+CURAS = {"Bandagem": CURA_BANDAGEM, "Poção de cura": CURA_POCAO}
+
+
+@dataclass
+class Curas:
+    """Compartilha um limite entre os dois consumíveis de vida."""
+
+    usadas: int = 0
+
+    def disponivel(self, personagem: Personagem, nome: str, saque=None) -> bool:
+        quantidade = personagem.mochila[nome] + (saque[nome] if saque is not None else 0)
+        return bool(
+            quantidade and self.usadas < LIMITE_BANDAGENS and not personagem.caido
+            and 0 < personagem.vida < personagem.vida_maxima
+        )
+
+    def usar(self, personagem: Personagem, nome: str, saque=None) -> int:
+        if not self.disponivel(personagem, nome, saque):
+            return 0
+        origem = saque if saque is not None and saque[nome] else personagem.mochila
+        origem[nome] -= 1
+        self.usadas += 1
+        return personagem.curar(CURAS[nome])

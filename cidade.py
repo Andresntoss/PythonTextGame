@@ -7,6 +7,7 @@ from balanceamento import (
     BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
 )
 from conteudo import Contrato
+from falas_bardo import FALAS_BARDO
 from guilda import chave_contrato, ofertas
 from itens import ITENS
 from personagem import Personagem
@@ -32,11 +33,13 @@ class Cidade:
 
     def abrir(self) -> None:
         self.jogo.local = "Cidade"
-        self.jogo.narrar("Cidade")
+        self.jogo.apresentar_local("Cidade")
         self.jogo.menu(("Mercado", self.mercado), ("Armeiro", self.armeiro),
                        ("Banco", self.banco), ("Taverna da Guilda", self.taverna))
 
     def mercado(self) -> None:
+        self.jogo.narrar("Mercado dos Sete Arcos", "local")
+        self.jogo.narrar("Sob toldos gastos, vendedores pesam ervas e empilham rolos de fibra.")
         self.jogo.menu(
             ("Comprar itens", partial(self.loja, False, False)),
             ("Vender itens", partial(self.loja, False, True)),
@@ -47,6 +50,8 @@ class Cidade:
         )
 
     def armeiro(self) -> None:
+        self.jogo.narrar("Armeiro de Valdorna", "local")
+        self.jogo.narrar("Peitorais pendem de ganchos junto ao balcão. O armeiro examina o fio de uma lâmina.")
         self.jogo.menu(
             ("Comprar equipamento", partial(self.loja, True, False)),
             ("Vender equipamento", partial(self.loja, True, True)),
@@ -135,6 +140,8 @@ class Cidade:
             )
 
     def banco(self) -> None:
+        self.jogo.narrar("Banco de Valdorna", "local")
+        self.jogo.narrar("O escrivão confere os depósitos num livro grosso atrás da grade.")
         opcoes = [
             (f"Depositar {n} ouro", partial(self.transferir, n, True))
             for n in sorted({1, 10, self.p.ouro}) if 0 < n <= self.p.ouro
@@ -153,6 +160,8 @@ class Cidade:
         self.banco()
 
     def taverna(self) -> None:
+        self.jogo.narrar("Taverna da Guilda", "local")
+        self.jogo.narrar("O quadro de contratos divide a parede com o banco onde o bardo afina as cordas.")
         self.jogo.local = "Taverna"
         self.jogo.narrar(
             "A intendente fecha o livro. «O quadro de contratos muda no início de cada mês.»"
@@ -190,7 +199,8 @@ class Cidade:
         self.p.ouro -= PRECO_BARDO
         self.ultima_semana_bardo = semana
         self.jogo.som("bardo")
-        self.jogo.narrar("O bardo conta a moeda, pisca e toca para a mesa toda.")
+        fala = self.jogo.sorteio.choice(FALAS_BARDO)
+        self.jogo.narrar(f"O bardo ajeita o instrumento. «{fala}»", "poema")
         self.taverna()
 
     def aceitar(self, contrato: Contrato) -> None:

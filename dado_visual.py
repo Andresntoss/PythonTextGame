@@ -1,4 +1,4 @@
-"""Painel de provações manuais com as figuras do d20 de mmorwynn."""
+"""Painel de provações e rolagens de combate com as figuras do d20 de mmorwynn."""
 
 import tkinter as tk
 from pathlib import Path
@@ -16,7 +16,7 @@ class PainelDado(ttk.LabelFrame):
     """Anima o dado e exibe o resultado retornado pela lógica do jogo."""
 
     def __init__(self, pai, jogo, atualizar, tocar) -> None:
-        super().__init__(pai, text="Provação · d20", padding=9)
+        super().__init__(pai, text="Dado · d20", padding=9)
         self.jogo = jogo
         self.atualizar_janela = atualizar
         self.tocar = tocar
@@ -43,13 +43,13 @@ class PainelDado(ttk.LabelFrame):
         try:
             for valor in range(1, 21):
                 figura = tk.PhotoImage(master=self, file=ARTE / f"d20_{valor}.png")
-                self.faces[valor] = figura.zoom(3, 3).subsample(2, 2)
+                self.faces[valor] = figura
             tira = tk.PhotoImage(master=self, file=ARTE / "d20_roll.png")
             for i in range(QUADROS):
                 quadro = tk.PhotoImage(master=self, width=CELULA, height=CELULA)
                 quadro.tk.call(str(quadro), "copy", str(tira),
                                "-from", i * CELULA, 0, (i + 1) * CELULA, CELULA)
-                self.quadros.append(quadro.zoom(3, 3).subsample(2, 2))
+                self.quadros.append(quadro)
         except tk.TclError:
             self.faces.clear()
             self.quadros.clear()
@@ -62,14 +62,23 @@ class PainelDado(ttk.LabelFrame):
         estado = "normal" if prova else "disabled"
         self.rolar.config(state=estado)
         self.voltar.config(state=estado)
-        figura = self.faces.get(ultimo.valor if ultimo else 20)
-        self.imagem.config(image=figura or "", text="" if figura else "d20")
+        dados_combate = self.jogo.dados_combate
+        valor = dados_combate[0][1] if dados_combate else ultimo.valor if ultimo else 20
+        figura = self.faces.get(valor)
+        self.imagem.config(image=figura or "", text="" if figura else f"d20 · {valor}")
         if prova:
             self.situacao.config(text=(
                 f"{prova.acao}\n{prova.atributo} {prova.valor} · "
                 f"Alvo {prova.alvo}+ · {chance_prova(prova.alvo)}%"
             ))
             self.resultado.config(text="")
+        elif dados_combate:
+            nome, valor = dados_combate[0]
+            linhas = [f"{nome} · d20 de ataque"]
+            linhas.extend(f"{ator} · d20 {dado}" for ator, dado in dados_combate[1:])
+            self.situacao.config(text="\n".join(linhas))
+            cor = {1: "#ab2631", 20: "#176b37"}.get(valor, "#263238")
+            self.resultado.config(text=str(valor), foreground=cor)
         elif ultimo:
             self.situacao.config(text=f"Alvo {ultimo.alvo}+")
             self.resultado.config(

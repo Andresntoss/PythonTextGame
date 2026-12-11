@@ -24,6 +24,9 @@ class SorteioPrevisivel(Random):
     def choice(self, alternativas):
         return alternativas[0]
 
+    def randint(self, a, b):
+        return (a + b + 1) // 2
+
     def random(self):
         return 0.01
 
@@ -46,8 +49,8 @@ class TesteJogo(unittest.TestCase):
         jogo = Jogo(SorteioPrevisivel())
         for _ in range(5):
             self.assertTrue(jogo.escolher("1"))
-        self.assertEqual(jogo.personagem.vida, 120)
-        self.assertEqual(jogo.personagem.atributos["VIT"], 1)
+        self.assertEqual(jogo.personagem.vida, 140)
+        self.assertEqual(jogo.personagem.atributos["VIT"], 2)
         self.assertFalse(jogo.mundo.pode_navegar)
         if tocha:
             self.escolher(jogo, "Pegar")
@@ -178,11 +181,14 @@ class TesteJogo(unittest.TestCase):
         jogo = self.escapar()
         p = jogo.personagem
         p.descansar()
-        p.mochila["Fragmento arcano"] = 1
+        p.mochila["Seda lunar"] = 2
         jogo.mundo.viajar("Santuário")
-        self.escolher(jogo, "Sacrificar")
+        self.escolher(jogo, "Torneio da Centelha")
+        self.escolher(jogo, "Enfrentar Guardião da Centelha")
         self.assertFalse(jogo.mundo.pode_navegar)
-        self.assertEqual(p.mochila["Fragmento arcano"], 0)
+        self.assertEqual(p.mochila["Seda lunar"], 0)
+        self.assertGreaterEqual(jogo.combate.inimigo.vida, 230)
+        jogo.combate.inimigo.vida = 1
         self.vencer(jogo)
         self.assertIn("Centelha", p.habilidades)
         self.assertTrue(jogo.mundo.pode_navegar)
@@ -302,7 +308,7 @@ class TesteJogo(unittest.TestCase):
         expedicao.fugir()
         self.assertEqual(p.furia, 0)
 
-    def test_bandagem_no_combate_consome_turno(self):
+    def test_bandagem_no_combate_preserva_turno(self):
         jogo = self.escapar()
         p = jogo.personagem
         p.vida = 50
@@ -312,9 +318,10 @@ class TesteJogo(unittest.TestCase):
         alvo = criar_inimigo("Vigia", 1, 200, 0)
         jogo.iniciar_combate(alvo, lambda: None, jogo.mundo.morrer)
         self.escolher(jogo, "Usar Bandagem")
-        self.assertEqual(p.vida, 85)
+        self.assertEqual(p.vida, 95)
         self.assertEqual(p.mochila["Bandagem"], 0)
-        self.assertEqual(p.furia, 25)
+        self.assertEqual(p.furia, 0)
+        self.assertEqual(jogo.rodada, 0)
         self.assertIn("cura", jogo.sons)
 
     def test_perfis_e_pilhas_visuais(self):
@@ -404,8 +411,9 @@ class TesteJogo(unittest.TestCase):
         for _ in range(3):
             p.mana = 0
             p.vida = p.vida_maxima
+            jogo.menu_combate()
             self.escolher(jogo, "Beber Poção")
-            self.assertEqual(p.mana, p.mana_maxima // 2)
+            self.assertEqual(p.mana, min(10, p.mana_maxima))
         p.mana = 0
         self.assertFalse(jogo.mundo.expedicao.pocoes.disponivel(p))
         jogo.encerrar_combate()
@@ -452,8 +460,12 @@ class TesteJogo(unittest.TestCase):
         p.ganhar_xp(sum(xp_proximo(nivel) for nivel in range(1, 10)))
         jogo.mundo.cidade.taverna()
         self.escolher(jogo, "História")
+        p.ouro = 20
         self.escolher(jogo, "Conversar com o barqueiro")
-        self.escolher(jogo, "Seguir pela margem")
+        self.escolher(jogo, "Pagar 20 moedas")
+        self.assertEqual(p.ouro, 0)
+        self.escolher(jogo, "Ler bilhete 2")
+        self.escolher(jogo, "Abrir a porta azul")
         self.escolher(jogo, "Enfrentar o chefe")
         self.vencer(jogo)
         self.escolher(jogo, "Levar os indícios")
@@ -546,6 +558,72 @@ class TesteJogo(unittest.TestCase):
                 self.resolver_expedicao(jogo)
                 self.assertGreater(jogo.personagem.xp, anterior)
                 self.assertEqual(jogo.personagem.ouro, 0)
+
+    def test_d20_do_ataque_tem_criticos_equivalentes_e_queda(self):
+        p = Personagem("Você")
+        p.tornar_adulto()
+        p.atributos["SOR"] = 20
+        alvo = criar_inimigo("Alvo", 1, 400, 0)
+        sorteio = SorteioPrevisivel()
+        combate = Combate(p, alvo, sorteio)
+        sorteio.randrange = lambda *args: 0
+        base = calcular_dano(p, alvo, "Ataque forte", False)
+        for dado, fator in ((19, 150), (20, 150), (1, 75)):
+            sorteio.randint = lambda a, b: dado
+            alvo.vida = alvo.vida_maxima
+            combate.atacar(p, alvo, "Ataque forte", "")
+            self.assertEqual(alvo.vida_maxima - alvo.vida, (base * fator + 50) // 100)
+            self.assertEqual(p.caido, dado == 1)
+
+    def test_guardioes_seguem_nivel_e_magias_tem_duracao(self):
+        from guardioes import GUARDIOES
+
+        self.assertEqual(
+            [guardiao.criar(30).nivel for guardiao in GUARDIOES.values()],
+            [30, 27, 34],
+        )
+        p = Personagem("Você")
+        p.atributos["INT"] = 15
+        p.tornar_adulto()
+        p.habilidades = {"Véu", "Veneno"}
+        alvo = criar_inimigo("Alvo", 1, 400, 0)
+        combate = Combate(p, alvo, SorteioPrevisivel())
+        combate.rodada("Véu")
+        self.assertEqual(combate.veu, 2)
+        self.assertEqual(p.mana, p.mana_maxima - 7)
+        combate.rodada("Veneno")
+        self.assertEqual((combate.veneno, alvo.vida), (3, 400))
+        for restante in (2, 1, 0):
+            combate.rodada("Ataque fraco")
+            self.assertEqual(combate.veneno, restante)
+        self.assertEqual(alvo.vida, 400 - 3 * (30 + 20))
+
+    def test_portas_convergem_e_barqueiro_valida_ouro(self):
+        jogo = self.escapar()
+        capitulo = jogo.capitulo
+        personagem = jogo.personagem
+        capitulo.ativo = True
+        personagem.ouro = 19
+        capitulo.barqueiro()
+        self.assertFalse(jogo.opcoes[0].habilitada)
+        capitulo.pagar_barqueiro()
+        self.assertEqual(personagem.ouro, 19)
+        capitulo.sentinela()
+        self.assertEqual(jogo.combate.inimigo.vida, 250)
+        jogo.encerrar_combate()
+        capitulo.portas()
+        for numero in range(1, 4):
+            self.escolher(jogo, f"Ler bilhete {numero}")
+        personagem.vida = 50
+        self.escolher(jogo, "Abrir a porta vermelha")
+        self.assertEqual(personagem.vida, 30)
+        self.escolher(jogo, "Enfrentar o chefe")
+        chefe = jogo.combate.inimigo
+        self.assertEqual((chefe.nivel, chefe.vida), (12, 400))
+        jogo.encerrar_combate()
+        capitulo.portas()
+        self.escolher(jogo, "Abrir a porta amarela")
+        self.assertEqual(jogo.combate.inimigo.nome, "Fera da mata")
 
     def test_morte_mantem_mana_e_capitulo(self):
         jogo = self.escapar()

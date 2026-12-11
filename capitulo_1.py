@@ -5,8 +5,8 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import alvo_prova, chance_prova
-from consumiveis import PocoesMana
-from inimigos import criar_inimigo
+from consumiveis import Curas, PocoesMana
+from inimigos import adversario_regional, criar_inimigo
 from rolagens import Prova
 
 if TYPE_CHECKING:
@@ -18,6 +18,15 @@ MARCOS = (
     (30, "O acampamento do lorde"),
 )
 PAGAMENTOS = ((250, 30), (650, 48), (1100, 72))
+PRECO_BARQUEIRO = 20
+DANO_PORTA_VERMELHA = 20
+BILHETES_ENTREPOSTO = (
+    "Onde o fogo não arde e a pressa não chega, o caminho exige menos de quem passa.",
+    "Deixe de lado o brilho que alerta e a chama que provoca; "
+    "siga o tom que acalma o fôlego.",
+    "Entre o que chama pelo perigo e o que pede atenção, "
+    "a cor mais serena guarda o passo mais leve.",
+)
 
 
 class CapituloUm:
@@ -29,6 +38,7 @@ class CapituloUm:
         self.provas = False
         self.ativo = False
         self.pocoes = PocoesMana()
+        self.curas = Curas()
         self.alerta = 0
         self.informado = False
         self.selo_lido = False
@@ -68,6 +78,7 @@ class CapituloUm:
             return
         self.ativo = True
         self.pocoes = PocoesMana()
+        self.curas = Curas()
         self.alerta = 0
         self.informado = self.selo_lido = self.protecao = False
         self.jogo.narrar(f"CAPÍTULO 1 · {MARCOS[self.concluidos][1]}", "local")
@@ -89,17 +100,74 @@ class CapituloUm:
                   ("Avançar ao entreposto", self.entreposto))
 
     def barqueiro(self) -> None:
-        self.informado = True
-        self.jogo.narrar("«Vá pela água. O sentinela da ponte olha só a estrada», diz o barqueiro.")
-        self.menu(("Seguir pela margem", self.patio))
+        self.jogo.narrar(
+            "«O sentinela olha só a estrada. Por vinte moedas, "
+            "levo você pela água», diz o barqueiro."
+        )
+        self.menu(
+            (f"Pagar {PRECO_BARQUEIRO} moedas ao barqueiro", self.pagar_barqueiro,
+             self.jogo.personagem.ouro >= PRECO_BARQUEIRO),
+            ("Avançar ao entreposto", self.entreposto),
+        )
+
+    def pagar_barqueiro(self) -> None:
+        personagem = self.jogo.personagem
+        if personagem.ouro < PRECO_BARQUEIRO:
+            return
+        personagem.ouro -= PRECO_BARQUEIRO
+        self.jogo.narrar("O barqueiro atraca longe da vigia da ponte.")
+        self.portas()
 
     def entreposto(self) -> None:
         self.jogo.narrar("A ponte está vigiada. Um canal estreito passa sob a amurada.")
-        self.menu(self.prova("Passar pelo canal", "AGI", 4, self.patio, self.sentinela),
+        self.menu(self.prova("Passar pelo canal", "AGI", 4, self.portas, self.sentinela),
                   ("Forçar a passagem", self.sentinela))
 
     def sentinela(self) -> None:
-        self.lutar("Sentinela do entreposto", 8, 140, 2, "Maça", "Colete de couro", self.patio)
+        self.lutar("Sentinela do entreposto", 8, 250, 2, "Maça",
+                   "Colete de couro", self.portas)
+
+    def portas(self) -> None:
+        self.jogo.narrar(
+            "Um corredor separa a entrada do pátio. Três portas pintadas "
+            "fecham as passagens. Há três bilhetes presos à parede."
+        )
+        self.menu_portas()
+
+    def menu_portas(self) -> None:
+        bilhetes = [
+            (f"Ler bilhete {numero}", partial(self.ler_bilhete, texto))
+            for numero, texto in enumerate(BILHETES_ENTREPOSTO, start=1)
+        ]
+        self.menu(
+            *bilhetes,
+            ("Abrir a porta vermelha", self.porta_vermelha),
+            ("Abrir a porta azul", self.porta_azul),
+            ("Abrir a porta amarela", self.porta_amarela),
+        )
+
+    def ler_bilhete(self, texto: str) -> None:
+        self.jogo.narrar(f"«{texto}»")
+        self.menu_portas()
+
+    def porta_vermelha(self) -> None:
+        personagem = self.jogo.personagem
+        dano = personagem.sofrer_dano(DANO_PORTA_VERMELHA)
+        self.jogo.narrar(f"Uma rajada de fogo dispara da soleira. Você perde {dano} PV.", "aviso")
+        if personagem.vida == 0:
+            self.derrota()
+            return
+        self.patio()
+
+    def porta_azul(self) -> None:
+        self.jogo.narrar("A porta azul se abre sem resistência. Você atravessa em segurança.")
+        self.patio()
+
+    def porta_amarela(self) -> None:
+        self.jogo.narrar("Uma fera salta de trás de um caixote e bloqueia a passagem.", "aviso")
+        inimigo = adversario_regional("Floresta", "Fera da mata", 8, final=False)
+        self.jogo.trilha = "battle"
+        self.jogo.iniciar_combate(inimigo, self.patio, self.derrota, self.sair)
 
     def patio(self) -> None:
         if not self.selo_lido:
@@ -108,7 +176,7 @@ class CapituloUm:
         self.menu(("Enfrentar o chefe do entreposto", self.chefe))
 
     def chefe(self) -> None:
-        self.lutar("Capitão do entreposto", 10, 230, 4, "Espada simples",
+        self.lutar("Capitão do entreposto", 12, 400, 4, "Espada simples",
                    "Peitoral de placa", self.despachos, chefe=True)
 
     def despachos(self) -> None:
@@ -118,8 +186,8 @@ class CapituloUm:
             "escravizada": "A ordem forjada põe o nome de um criado no lugar da assinatura de quem a comprou.",
         }.get(origem, "Seu nome foi escrito à margem depois. Precisavam de alguém que ninguém defendesse.")
         self.jogo.narrar(
-            versao + " Os papéis apontam para o lorde da província vizinha: "
-            "quebrar a rota e culpar a família que jurou protegê-la."
+            versao + " Os papéis apontam para o lorde de Alto da Salina: "
+            "sabotar a rota comercial de Valdorna e culpar a família que jurou protegê-la."
         )
         self.jogo.menu(("Levar os indícios à Guilda", self.concluir))
 
@@ -249,13 +317,13 @@ class CapituloUm:
 
     def derrota(self) -> None:
         self.ativo = False
-        self.jogo.trilha = ""
+        self.jogo.trilha = self.jogo.trilha_esconderijo or "final"
         self.jogo.mundo.morrer()
 
     def sair(self) -> None:
         self.ativo = False
         self.jogo.personagem.furia = 0
-        self.jogo.trilha = ""
+        self.jogo.trilha = self.jogo.trilha_esconderijo or "final"
         self.jogo.mundo.cidade.taverna()
 
     def concluir(self) -> None:

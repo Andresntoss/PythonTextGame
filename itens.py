@@ -3,7 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from balanceamento import PRECO_POCAO_MANA, PRECO_POCAO_CURA
+from balanceamento import PRECO_POCAO_CURA, PRECO_POCAO_MANA
 
 
 @dataclass(frozen=True)

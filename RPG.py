@@ -2,12 +2,14 @@
 
 import tkinter as tk
 from functools import partial
+from pathlib import Path
 from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from audio import Audio
 from dado_visual import PainelDado
 from itens import distribuir_pilhas
+from inimigos import RETRATOS
 from ficha_visual import Barra, Caracteristicas, mostrar_barras
 from jogo import Jogo
 from salvamento import SLOTS, Salvamento
@@ -22,8 +24,9 @@ class Janela:
         self.mensagens = 0
         self.saves = saves or Salvamento()
         self.audio = Audio()
+        self.retratos: dict[int, tk.PhotoImage] = {}
         self.detalhes: Caracteristicas | None = None
-        raiz.title("RPG de texto")
+        raiz.title("RPG de texto · V4")
         raiz.geometry("1180x720")
         raiz.minsize(860, 550)
         raiz.protocol("WM_DELETE_WINDOW", self.fechar)
@@ -63,7 +66,8 @@ class Janela:
             self.historico.tag_configure(tag, foreground=cor)
         quadro_acoes = ttk.Frame(terminal)
         quadro_acoes.pack(fill="x", pady=(8, 4))
-        self.rolagem_acoes = tk.Canvas(quadro_acoes, height=150, highlightthickness=0)
+        terminal.bind("<Configure>", self.ajustar_altura_acoes)
+        self.rolagem_acoes = tk.Canvas(quadro_acoes, height=240, highlightthickness=0)
         barra = ttk.Scrollbar(
             quadro_acoes, orient="vertical", command=self.rolagem_acoes.yview
         )
@@ -91,9 +95,12 @@ class Janela:
     def montar_navegacao(self, painel: ttk.Frame) -> None:
         inimigo = ttk.LabelFrame(painel, text="Inimigo", padding=10)
         inimigo.pack(fill="x")
-        self.inimigo = ttk.Label(inimigo, justify="left", wraplength=165)
+        self.retrato = ttk.Label(inimigo)
+        ficha_inimigo = ttk.Frame(inimigo)
+        ficha_inimigo.pack(side="left", fill="both", expand=True)
+        self.inimigo = ttk.Label(ficha_inimigo, justify="left", wraplength=165)
         self.inimigo.pack(anchor="w")
-        self.vida_inimigo = Barra(inimigo, "Vida")
+        self.vida_inimigo = Barra(ficha_inimigo, "Vida")
         navegacao = ttk.LabelFrame(painel, text="Menu de navegação", padding=10)
         navegacao.pack(fill="x", pady=(12, 0))
         self.destinos = {}
@@ -105,10 +112,13 @@ class Janela:
         self.botao_salvar.pack(fill="x", pady=(12, 4))
         self.botao_som = ttk.Button(painel, text="Silenciar áudio", command=self.alternar_audio)
         self.botao_som.pack(fill="x")
+        self.botao_musica = ttk.Button(painel, text="Silenciar música", command=self.alternar_musica)
+        self.botao_musica.pack(fill="x", pady=(4, 0))
         self.painel_dado = PainelDado(painel, self.jogo, self.atualizar, self.audio.tocar)
         self.painel_dado.pack(side="bottom", fill="x", pady=(10, 0))
         if not self.audio.disponivel:
             self.botao_som.config(text="Áudio indisponível", state="disabled")
+            self.botao_musica.config(state="disabled")
 
     def montar_personagem(self, painel: ttk.Frame) -> None:
         ficha = ttk.LabelFrame(painel, text="Personagem", padding=10)
@@ -135,6 +145,8 @@ class Janela:
 
         self.botao_pocao = ttk.Button(ficha, text="Beber Poção de mana", command=self.pocao_segura)
         self.botao_pocao.pack(fill="x")
+        self.botao_cura = ttk.Button(ficha, text="Usar cura", command=self.abrir_curas)
+        self.botao_cura.pack(fill="x")
 
         mochila = ttk.LabelFrame(painel, text="Mochila", padding=8)
         mochila.pack(fill="both", expand=True, pady=(12, 0))
@@ -150,6 +162,22 @@ class Janela:
     def pocao_segura(self) -> None:
         self.jogo.usar_pocao_segura()
         self.atualizar()
+
+    def abrir_curas(self) -> None:
+        opcoes_anteriores = self.jogo.opcoes
+        menu = tk.Menu(self.raiz, tearoff=False)
+        for nome, acao, habilitada, detalhe in self.jogo.opcoes_cura(
+            lambda: setattr(self.jogo, "opcoes", opcoes_anteriores)
+        ):
+            menu.add_command(
+                label=f"{nome} · {detalhe}", state="normal" if habilitada else "disabled",
+                command=lambda acao=acao: (acao(), self.atualizar()),
+            )
+        menu.tk_popup(self.botao_cura.winfo_rootx(),
+                      self.botao_cura.winfo_rooty() + self.botao_cura.winfo_height())
+
+    def ajustar_altura_acoes(self, evento: tk.Event) -> None:
+        self.rolagem_acoes.config(height=max(128, min(380, evento.height * 2 // 5 - 48)))
 
     def ajustar_rolagem(self, _evento: tk.Event) -> None:
         self.rolagem_acoes.config(scrollregion=self.rolagem_acoes.bbox("all"))
@@ -211,7 +239,7 @@ class Janela:
 
         self.botao_salvar.config(state="normal" if self.jogo.pode_salvar else "disabled")
         self.audio.mudar_local(self.jogo.local)
-        self.audio.mudar_trilha(self.jogo.trilha)
+        self.audio.mudar_trilha(self.jogo.trilha_esconderijo or self.jogo.trilha)
         for evento in self.jogo.sons:
             self.audio.tocar(evento)
         self.jogo.sons.clear()
@@ -221,6 +249,7 @@ class Janela:
 
     def atualizar_inimigo(self) -> None:
         combate = self.jogo.combate
+        self.atualizar_retrato(combate.inimigo.nome if combate else "")
         if not combate:
             self.inimigo.config(text="Sem combate ativo")
             self.vida_inimigo.pack_forget()
@@ -237,6 +266,21 @@ class Janela:
         self.vida_inimigo.pack(fill="x", pady=(5, 0))
         self.vida_inimigo.definir(alvo.vida, alvo.vida_maxima)
 
+    def atualizar_retrato(self, nome: str) -> None:
+        numero = RETRATOS.get(nome)
+        if numero is None:
+            self.retrato.pack_forget()
+            return
+        if numero not in self.retratos:
+            arquivo = Path(__file__).resolve().parent / "retratos" / f"Icons_{numero:02}.png"
+            try:
+                self.retratos[numero] = tk.PhotoImage(file=str(arquivo))
+            except tk.TclError:
+                self.retrato.pack_forget()
+                return
+        self.retrato.config(image=self.retratos[numero])
+        self.retrato.pack(side="left", before=self.inimigo.master, padx=(0, 8))
+
     def atualizar_personagem(self) -> None:
         p = self.jogo.personagem
         expedicao = self.jogo.mundo.expedicao
@@ -252,6 +296,7 @@ class Janela:
             self.recursos_ficha.config(text=f"Ouro {p.ouro} · Banco {p.banco}\n{self.jogo.mundo.calendario.data}")
         else:
             self.status_ficha.pack_forget()
+        self.botao_cura.config(state="normal" if self.jogo.pode_usar_cura_segura else "disabled")
         self.botao_pocao.config(state="normal" if self.jogo.pode_usar_pocao_segura else "disabled")
         self.carga.config(text=f"{len(pilhas)}/{p.capacidade} espaços")
         linhas = [
@@ -310,6 +355,11 @@ class Janela:
         rotulo = "Ativar áudio" if self.audio.mudo else "Silenciar áudio"
         self.botao_som.config(text=rotulo)
 
+    def alternar_musica(self) -> None:
+        self.audio.alternar_musica()
+        rotulo = "Ativar música" if self.audio.musica_muda else "Silenciar música"
+        self.botao_musica.config(text=rotulo)
+
     def monitorar_audio(self) -> None:
         self.audio.atualizar()
         self.raiz.after(250, self.monitorar_audio)
@@ -336,7 +386,7 @@ class Janela:
 
 def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
     """Exibe os saves antes de iniciar uma campanha."""
-    raiz.title("RPG de texto")
+    raiz.title("RPG de texto · V4")
     raiz.geometry("650x340")
     painel = ttk.Frame(raiz, padding=25)
     painel.pack(fill="both", expand=True)

@@ -9,4 +9,4 @@ TRILHAS = {
     "echoes": "Echoes of Home — Soma Animus",
     "brave": "The Brave's Path — Soma Animus",
 }
-TRILHAS_BLOQUEADAS = frozenset(("echoes", "brave", "battle","boss"))
+TRILHAS_BLOQUEADAS = frozenset(("echoes", "brave"))

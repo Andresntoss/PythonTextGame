@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from functools import partial
 from random import Random
 
-from balanceamento import ACOES_COMBATE, FURIA_MAXIMA, LIMITE_POCOES_MANA
+from balanceamento import ACOES_COMBATE, FURIA_MAXIMA, LIMITE_BANDAGENS, LIMITE_POCOES_MANA, RECUPERACAO_POCAO_MANA
 from capitulo_1 import CapituloUm
-from consumiveis import POCAO, PocoesMana, beber, pode_beber
+from consumiveis import CURAS, POCAO, Curas, PocoesMana, beber, pode_beber
 from magias import MAGIAS
+from locais import LOCAIS
 from combate import Combate
 from rolagens import Prova, ResultadoDado
 from mundo import Mundo
@@ -38,9 +39,11 @@ class Jogo:
         self.trilha_esconderijo = ""
         self.musicas: set[str] = set()
         self.pocoes_encontro = PocoesMana()
+        self.curas_encontro = Curas()
         self.rodada = 0
         self.prova_pendente: Prova | None = None
         self.resultado_dado: ResultadoDado | None = None
+        self.dados_combate: tuple[tuple[str, int], ...] = ()
         self.opcoes: list[Opcao] = []
         self.combate: Combate | None = None
         self.ao_vencer: Callable[[], None] | None = None
@@ -91,6 +94,7 @@ class Jogo:
         if self.prova_pendente is None:
             self.prova_pendente = prova
             self.resultado_dado = None
+            self.dados_combate = ()
             self.narrar(f"Provação: {prova.acao}. Role o d20 no painel.", "aviso")
 
     def cancelar_dado(self) -> None:
@@ -116,10 +120,17 @@ class Jogo:
     ) -> None:
         self.combate = Combate(self.personagem, inimigo, self.sorteio)
         self.pocoes_encontro = PocoesMana()
+        self.curas_encontro = Curas()
         self.rodada = 0
+        self.dados_combate = ()
         self.ao_vencer, self.ao_morrer, self.ao_fugir = vencer, morrer, fugir
         self.narrar(f"Combate contra {inimigo.nome}.", "local")
+        self.anunciar_intencao()
         self.menu_combate()
+
+    def anunciar_intencao(self) -> None:
+        if self.combate:
+            self.narrar(self.combate.intencao, "aviso")
 
     def menu_combate(self) -> None:
         if self.combate is None:
@@ -134,17 +145,10 @@ class Jogo:
                 custo = ACOES_COMBATE[nome][0]
                 detalhe = f"{custo} EST" if habilitada else f"Faltam {custo - self.personagem.estamina} EST"
             opcoes.append((nome, partial(self.turno, nome), habilitada, detalhe))
-            _, saque = self.reserva_pocoes()
+        _, saque = self.reserva_pocoes()
         if self.personagem.mochila[POCAO] or (saque and saque[POCAO]):
             opcoes.append(self.opcao_pocao())
-
-        expedicao = self.mundo.expedicao
-        if expedicao:
-            for item in ("Bandagem", "Poção de cura"):
-                opcoes.append(expedicao.opcao_bandagem(
-                    partial(self.bandagem_combate, item),
-                    item=item,
-                ))
+        opcoes.extend(self.opcoes_cura(self.menu_combate))
         if self.ao_fugir:
             opcoes.append(("Fugir", self.confirmar_fuga))
         self.menu(*opcoes)
@@ -164,20 +168,54 @@ class Jogo:
         self.personagem.caido = False
         self.ao_vencer = self.ao_morrer = self.ao_fugir = None
 
-    def bandagem_combate(self, item: str = "Bandagem") -> None:
-        expedicao = self.mundo.expedicao
-        if expedicao and expedicao.pode_curar(item):
-            self.turno(item, partial(expedicao.curar, item))
+    def reserva_curas(self):
+        if self.mundo.expedicao:
+            return self.mundo.expedicao.curas, self.mundo.expedicao.saques
+        if self.capitulo.ativo:
+            return self.capitulo.curas, None
+        return (self.curas_encontro if self.combate else Curas()), None
 
-    def turno(self, nome: str, usar_item: Callable[[], str] | None = None) -> None:
+    def opcoes_cura(self, voltar: Callable[[], None]) -> list[tuple]:
+        reserva, saque = self.reserva_curas()
+        restantes = LIMITE_BANDAGENS - reserva.usadas
+        return [
+            (f"Usar {nome}", partial(self.usar_cura, nome, voltar),
+             reserva.disponivel(self.personagem, nome, saque),
+             f"+{cura} PV · {restantes} usos de cura")
+            for nome, cura in CURAS.items()
+        ]
+
+    def aplicar_cura(self, nome: str, reserva: Curas, saque=None) -> str:
+        ganho = reserva.usar(self.personagem, nome, saque)
+        if not ganho:
+            return ""
+        self.som("cura")
+        return f"{nome} recupera {ganho} de vida."
+
+    def usar_cura(self, nome: str, voltar: Callable[[], None]) -> None:
+        reserva, saque = self.reserva_curas()
+        mensagem = self.aplicar_cura(nome, reserva, saque)
+        if mensagem:
+            self.narrar(mensagem, "ganho")
+            voltar()
+
+    @property
+    def pode_usar_cura_segura(self) -> bool:
+        return self.pode_salvar and any(
+            Curas().disponivel(self.personagem, nome) for nome in CURAS
+        )
+
+    def turno(self, nome: str) -> None:
         combate = self.combate
         if combate is None:
             return
         vida_inimigo = combate.inimigo.vida
         estamina = self.personagem.estamina
-        mensagens = combate.rodada(nome, usar_item)
+        mensagens = combate.rodada(nome)
         if not mensagens:
             return
+        self.resultado_dado = None
+        self.dados_combate = tuple(combate.rolagens)
         self.rodada += 1
         self.narrar(f"Rodada {self.rodada}", "local")
         for mensagem in mensagens:
@@ -187,6 +225,7 @@ class Jogo:
             self.som(efeito)
         self.prologo.dica_combate(nome, combate.inimigo, vida_inimigo - combate.inimigo.vida, estamina)
         if self.personagem.vida and combate.inimigo.vida:
+            self.anunciar_intencao()
             self.menu_combate()
             return
         destino = self.ao_vencer if self.personagem.vida else self.ao_morrer
@@ -203,9 +242,7 @@ class Jogo:
 
     def opcao_pocao(self, voltar=None) -> tuple:
         reserva, saque = self.reserva_pocoes()
-        detalhe = f"50% da Mana · {LIMITE_POCOES_MANA - reserva.usadas} usos"
-        if self.combate:
-            detalhe += " · usa o turno"
+        detalhe = f"+{RECUPERACAO_POCAO_MANA} Mana · {LIMITE_POCOES_MANA - reserva.usadas} usos"
         return (
             "Beber Poção de mana", partial(self.usar_pocao, voltar),
             reserva.disponivel(self.personagem, saque), detalhe,
@@ -221,11 +258,10 @@ class Jogo:
             self.som("cura")
             return f"A poção recupera {ganho} de Mana."
 
-        if self.combate:
-            self.turno("Poção de mana", beber_na_incursao)
-            return
         self.narrar(beber_na_incursao(), "ganho")
-        if voltar:
+        if self.combate:
+            self.menu_combate()
+        elif voltar:
             voltar()
         else:
             self.opcoes = [
@@ -242,6 +278,11 @@ class Jogo:
             ganho = beber(self.personagem, self.personagem.mochila)
             self.som("cura")
             self.narrar(f"A poção recupera {ganho} de Mana.", "ganho")
+
+    def apresentar_local(self, nome: str) -> None:
+        titulo, descricao = LOCAIS[nome]
+        self.narrar(titulo, "local")
+        self.narrar(descricao)
 
     def ficha(self) -> list[str]:
         p = self.personagem

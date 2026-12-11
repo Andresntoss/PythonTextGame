@@ -5,12 +5,11 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    CHANCE_SAQUE, CURA_BANDAGEM, DANO_DESVIO_EVENTO, DANO_FALHA_EVENTO,
-    LIMITE_BANDAGENS, CURA_POCAO,
+    CHANCE_SAQUE, DANO_DESVIO_EVENTO, DANO_FALHA_EVENTO,
     alvo_prova, chance_prova, minimo_prova, xp_encontro,
 )
 from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
-from consumiveis import PocoesMana
+from consumiveis import Curas, PocoesMana
 from inimigos import adversario_regional
 from rolagens import Prova
 
@@ -33,7 +32,7 @@ class Expedicao:
         self.limite_nivel = 30 if faixa else 10
         self.saques: Counter[str] = Counter()
         self.xp = 0
-        self.bandagens_usadas = 0
+        self.curas = Curas()
         self.etapa = 0
         self.objetivo = False
         self.tentou_enigma = False
@@ -75,7 +74,7 @@ class Expedicao:
         evento = self.evento
         if evento.inimigo:
             self.jogo.menu(("Enfrentar", self.combater),
-                           ("Fugir", self.confirmar_fuga), self.opcao_bandagem(), self.opcao_bandagem(item="Poção de cura"),
+                           ("Fugir", self.confirmar_fuga), *self.jogo.opcoes_cura(self.menu_evento),
                            self.jogo.opcao_pocao(self.menu_evento))
             return
 
@@ -105,7 +104,7 @@ class Expedicao:
                               self.usar_corda, self.tem_item("Corda")))
             if self.ajudou_coletor:
                 opcoes.insert(0, ("Seguir o atalho do coletor", self.concluir_etapa))
-        self.jogo.menu(*opcoes, ("Fugir", self.confirmar_fuga), self.opcao_bandagem(), self.opcao_bandagem(item="Poção de cura"),
+        self.jogo.menu(*opcoes, ("Fugir", self.confirmar_fuga), *self.jogo.opcoes_cura(self.menu_evento),
                            self.jogo.opcao_pocao(self.menu_evento))
 
     def resolver_enigma(self, resposta: str) -> None:
@@ -125,44 +124,8 @@ class Expedicao:
         origem[nome] -= 1
         return True
 
-    def pode_curar(self, item: str = "Bandagem") -> bool:    
-            p = self.jogo.personagem
-            return (
-            0 < p.vida < p.vida_maxima
-            and not p.caido
-            and self.bandagens_usadas < LIMITE_BANDAGENS
-            and self.tem_item(item)
-        )
-
-    def opcao_bandagem(self, acao=None, item: str = "Bandagem") -> tuple:
-        cura = CURA_BANDAGEM if item == "Bandagem" else CURA_POCAO
-        restantes = LIMITE_BANDAGENS - self.bandagens_usadas
-        detalhe = f"+{cura} PV · {restantes} usos de cura"
-        if acao:
-            detalhe += " · usa o turno"
-        rotulo = "Usar Bandagem" if item == "Bandagem" else f"Usar {item}"
-        return (
-            rotulo,
-            acao or partial(self.curar_fora_combate, item),
-            self.pode_curar(item),
-            detalhe,
-        )
-
-    def curar(self, item: str = "Bandagem") -> str:
-        if not self.pode_curar(item) or not self.consumir(item):
-            return ""
-
-        self.bandagens_usadas += 1
-        cura = CURA_BANDAGEM if item == "Bandagem" else CURA_POCAO
-        ganho = self.jogo.personagem.curar(cura)
-        self.jogo.som("cura")
-        return f"{item}: você recupera {ganho} de vida."
-
-    def curar_fora_combate(self, item: str = "Bandagem") -> None:
-        mensagem = self.curar(item)
-        if mensagem:
-            self.jogo.narrar(mensagem, "ganho")
-            self.menu_evento()
+    def curar(self) -> str:
+        return self.jogo.aplicar_cura("Bandagem", self.curas, self.saques)
 
     def ajudar(self) -> None:
         if not self.consumir("Bandagem"):

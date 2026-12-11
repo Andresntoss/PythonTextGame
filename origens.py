@@ -2,8 +2,8 @@ ETAPAS = [
     (
         "NASCIMENTO", "Em que circunstâncias você nasceu?",
         [
-            ("Em uma família pobre", {"FOR": 1, "DES": 1}),
-            ("Em uma família rica", {"SOR": 1, "INT": 1}),
+            ("Em uma família pobre", {"FOR": 1, "DES": 1, "INT": -1, "VIT": 1}),
+            ("Em uma família rica", {"FOR": -2, "SOR": 1, "INT": 3}),
             ("Em uma família escravizada",
              {"AGI": 1, "SOR": -1, "VIT": 1}),
         ],

@@ -1,16 +1,17 @@
 """Resolve rodadas com estamina compartilhada e Fúria exclusiva do jogador."""
 
-from collections.abc import Callable
 from random import Random
 
 from balanceamento import (
     ACOES_BASICAS, ACOES_COMBATE, CHANCE_DERRUBAR, DEFESA_PERCENTUAL,
     DANO_CRITICO_PERCENTUAL, ESCALA_VIDA, FURIA_MAXIMA, FURIA_POR_GOLPE,
+    D20_FALHA_PERCENTUAL, D20_MARGEM_PERCENTUAL, D20_NEUTRO,
     chance_critico, chance_esquiva,
     RECUPERACAO_ESTAMINA, VANTAGENS,
 )
 from itens import ITENS
-from magias import MAGIAS
+from magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
+from inimigos import descrever_intencao
 from personagem import Combatente, Personagem
 
 
@@ -40,6 +41,14 @@ class Combate:
         self.inimigo = inimigo
         self.sorteio = sorteio
         self.efeitos: list[str] = []
+        self.rolagens: list[tuple[str, int]] = []
+        self.veu = 0
+        self.veneno = 0
+        self.acao_prevista = self.escolher_inimigo()
+
+    @property
+    def intencao(self) -> str:
+        return descrever_intencao(self.inimigo, self.acao_prevista)
 
     def opcoes(self) -> list[tuple[str, bool]]:
         if self.jogador.caido:
@@ -65,22 +74,33 @@ class Combate:
         ]
         return self.sorteio.choice(pagaveis) if pagaveis else "Recobrar o fôlego"
 
-    def rodada(self, acao: str, usar_item: Callable[[], str] | None = None) -> list[str]:
+    def rodada(self, acao: str) -> list[str]:
         self.efeitos.clear()
+        self.rolagens.clear()
         if not self.jogador.vida or not self.inimigo.vida:
             return []
-        if usar_item is None and not dict(self.opcoes()).get(acao, False):
+        if not dict(self.opcoes()).get(acao, False):
             return []
-        resposta = self.escolher_inimigo()
-        mensagens = (
-            [usar_item()] if usar_item
-            else self.executar(self.jogador, self.inimigo, acao, resposta)
-        )
+        resposta = self.acao_prevista
+        mensagens = self.aplicar_veneno()
+        if not self.inimigo.vida:
+            return mensagens
+        mensagens.extend(self.executar(self.jogador, self.inimigo, acao, resposta))
         if self.inimigo.vida:
             mensagens.extend(
                 self.executar(self.inimigo, self.jogador, resposta, acao)
             )
+        self.veu = max(0, self.veu - 1)
+        if self.jogador.vida and self.inimigo.vida:
+            self.acao_prevista = self.escolher_inimigo()
         return mensagens
+
+    def aplicar_veneno(self) -> list[str]:
+        if not self.veneno:
+            return []
+        self.veneno -= 1
+        dano = self.inimigo.sofrer_dano(VENENO_BASE + self.jogador.atributos["INT"])
+        return [f"Veneno. {self.inimigo.nome} perde {dano} de vida."]
 
     def executar(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
@@ -90,7 +110,14 @@ class Combate:
             return [f"{ator.nome} gasta o turno se levantando."]
 
         if acao in MAGIAS and isinstance(ator, Personagem):
-            ator.mana -= MAGIAS[acao].custo_mana
+            magia = MAGIAS[acao]
+            ator.mana -= magia.custo_mana
+            if acao == "Véu":
+                self.veu = magia.turnos
+                return ["O Véu reduz o dano recebido em 25% por três rodadas."]
+            if acao == "Veneno":
+                self.veneno = magia.turnos
+                return [f"{alvo.nome} foi envenenado por três rodadas."]
             return [f"{ator.nome}: {acao}.", *self.atacar(ator, alvo, acao, resposta)]
 
         custo, base, recupera = ACOES_COMBATE[acao]
@@ -109,22 +136,36 @@ class Combate:
     ) -> list[str]:
         if acao == "Golpe especial":
             self.jogador.furia = 0
-        # A esquiva é resolvida antes de crítico e efeitos de acerto.
+        dado = self.sorteio.randint(1, 20)
+        self.rolagens.append((ator.nome, dado))
+        mensagens = [f"{ator.nome} · d20 de ataque: {dado}."]
+        if dado == 1:
+            ator.caido = True
+            mensagens.append(f"{ator.nome} perde o equilíbrio e cai.")
+        # A esquiva ocorre antes dos efeitos de acerto.
         if alvo is self.jogador and self.sorteio.randrange(1000) < chance_esquiva(
             alvo.atributos["AGI"]
         ):
             self.efeitos.append("esquiva")
-            return [f"{alvo.nome} esquiva do golpe."]
+            return [*mensagens, f"{alvo.nome} esquiva do golpe."]
         dano = calcular_dano(ator, alvo, acao, resposta == "Defender")
-        critico = ator is self.jogador and self.sorteio.randrange(1000) < chance_critico(
-            ator.atributos["SOR"]
+        critico = dado == 20 or (
+            2 <= dado <= 19 and ator is self.jogador
+            and self.sorteio.randrange(1000) < chance_critico(ator.atributos["SOR"])
         )
         if critico:
-            dano = (dano * DANO_CRITICO_PERCENTUAL + 50) // 100
+            fator = DANO_CRITICO_PERCENTUAL
+        elif dado == 1:
+            fator = D20_FALHA_PERCENTUAL
+        else:
+            fator = 100 + D20_MARGEM_PERCENTUAL * (dado - D20_NEUTRO)
+        dano = max(1, (dano * fator + 50) // 100)
+        if alvo is self.jogador and self.veu:
+            dano = max(1, dano * (100 - REDUCAO_VEU_PERCENTUAL) // 100)
         efeito = "critico" if critico else "defesa" if resposta == "Defender" else "ataque"
         self.efeitos.append(efeito)
         dano = alvo.sofrer_dano(dano)
-        mensagens = [f"{'Crítico! ' if critico else ''}{alvo.nome} perde {dano} de vida."]
+        mensagens.append(f"{'Crítico! ' if critico else ''}{alvo.nome} perde {dano} de vida.")
         if alvo is self.jogador and dano:
             furia_anterior = self.jogador.furia
             self.jogador.furia = min(

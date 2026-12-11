@@ -10,7 +10,10 @@ EFEITOS = {
     "ataque": "Stab", "save": "Make_a_note",
     **{nome: nome for nome in ("dado", "defesa", "esquiva", "critico", "furia", "contrato", "expedicao")},
 }
-APRESENTACOES = ("Bardo_1", "Bardo_2", "Rocker_melody_1", "Rocker_melody_2")
+APRESENTACOES = (
+    "Guitarist_1", "Guitarist_2", "Rocker_melody_1", "Rocker_melody_2",
+    "Drummer_1", "Drummer_2",
+)
 
 
 class Audio:
@@ -18,6 +21,7 @@ class Audio:
 
     def __init__(self) -> None:
         self.mudo = False
+        self.musica_muda = False
         self.disponivel = False
         self.local = ""
         self.trilha = ""
@@ -64,10 +68,10 @@ class Audio:
             self.prazo_saida = monotonic() + 0.5
 
     def mudar_trilha(self, faixa: str) -> None:
-        if not self.disponivel or self.trilha == faixa:
+        if not self.disponivel or not faixa or self.trilha == faixa:
             return
         self.trilha = faixa
-        if self.mudo or not faixa:
+        if self.musica_muda:
             self.mixer.music.stop()
             return
         caminho = SONS / f"{faixa}.ogg"
@@ -104,14 +108,20 @@ class Audio:
         self.mudo = not self.mudo
         if self.mudo:
             self.mixer.stop()
-            self.mixer.music.stop()
         else:
             local = self.local
             self.local = ""
             self.mudar_local(local)
-            trilha = self.trilha
-            self.trilha = ""
-            self.mudar_trilha(trilha)
+
+    def alternar_musica(self) -> None:
+        if not self.disponivel:
+            return
+        self.musica_muda = not self.musica_muda
+        if self.musica_muda:
+            self.mixer.music.stop()
+        else:
+            faixa, self.trilha = self.trilha, ""
+            self.mudar_trilha(faixa)
 
     def fechar(self) -> None:
         if self.disponivel:

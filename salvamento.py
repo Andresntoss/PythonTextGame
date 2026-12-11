@@ -166,7 +166,7 @@ class Salvamento:
         ):
             raise ValueError("Trilha inválida.")
         jogo.trilha_esconderijo = trilha
-        jogo.trilha = ""
+        jogo.trilha = trilha or "final"
         semanas = inteiro(dados, "semanas")
         mundo.calendario = Calendario(
             semanas, inteiro(dados, "mantimentos", 0, DESCANSOS_MENSAIS)

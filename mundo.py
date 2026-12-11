@@ -14,10 +14,9 @@ from cidade import Cidade
 from conteudo import SITUACOES, Contrato
 from guilda import pertence_regiao
 from expedicao import Expedicao
-from inimigos import criar_inimigo
 from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, distribuir_pilhas
 from personagem import Personagem
-from magias import MAGIAS
+from guardioes import CUSTO_TORNEIO, GUARDIOES
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 if TYPE_CHECKING:
@@ -58,7 +57,6 @@ class Mundo:
 
     def viajar(self, destino: str) -> None:
         if self.pode_navegar and destino in self.destinos:
-            self.jogo.trilha = ""
             self.destinos[destino]()
 
     def liberar(self) -> None:
@@ -68,6 +66,7 @@ class Mundo:
 
     def regiao(self, nome: str) -> None:
         self.jogo.local = nome
+        self.jogo.apresentar_local(nome)
         armadura = {"Floresta": "Couro", "Montanha": "Placa", "Caverna": "Pano"}
         self.jogo.narrar(
             f"{nome} · Proteção mais comum: {armadura[nome]}.", "local"
@@ -207,8 +206,7 @@ class Mundo:
 
     def esconderijo(self) -> None:
         self.jogo.local = "Esconderijo"
-        if self.jogo.trilha != "final" or self.jogo.trilha_esconderijo:
-            self.jogo.trilha = self.jogo.trilha_esconderijo
+        self.jogo.apresentar_local("Esconderijo")
         c = self.calendario
         self.jogo.narrar(
             f"Esconderijo · {c.data} · Mantimentos {c.mantimentos}/{DESCANSOS_MENSAIS}",
@@ -250,6 +248,7 @@ class Mundo:
             self.esconderijo()
 
     def atributos(self) -> None:
+        self.jogo.narrar(f"Pontos de atributo disponíveis: {self.p.pontos}.", "local")
         opcoes = [
             (f"{nome} +1 · atual {valor}", partial(self.melhorar, nome), self.p.pontos > 0)
             for nome, valor in self.p.atributos.items()
@@ -258,7 +257,7 @@ class Mundo:
 
     def melhorar(self, atributo: str) -> None:
         if self.p.melhorar(atributo):
-            self.jogo.narrar(f"{atributo} aumentou. Restam {self.p.pontos} ponto(s).", "ganho")
+            self.jogo.narrar(f"{atributo} aumentou.", "ganho")
         self.atributos()
 
     def conquistas(self) -> None:
@@ -274,8 +273,7 @@ class Mundo:
              "Recompensa de contrato" if chave in TRILHAS_BLOQUEADAS and chave not in self.jogo.musicas else "")
             for chave, titulo in TRILHAS.items()
         ]
-        self.jogo.menu(*opcoes, ("Silenciar música", partial(self.escolher_musica, "")),
-                       ("Voltar", self.esconderijo))
+        self.jogo.menu(*opcoes, ("Voltar", self.esconderijo))
 
     def escolher_musica(self, chave: str) -> None:
         if chave in TRILHAS_BLOQUEADAS and chave not in self.jogo.musicas:
@@ -285,20 +283,23 @@ class Mundo:
 
     def santuario(self) -> None:
         self.jogo.local = "Santuário"
-        self.jogo.narrar("Torneio da Centelha · Sacrifique um item mágico para participar.")
-        opcoes = [
-            (f"Sacrificar {nome} e entrar", partial(self.torneio, nome))
-            for nome, quantidade in self.p.mochila.items()
-            if quantidade and ITENS[nome].magico and "Centelha" not in self.p.habilidades
-        ]
-        if not opcoes:
-            opcoes.append(("Requer um item mágico e Centelha inédita", self.santuario, False))
-        if self.p.mana_maxima < MAGIAS["Centelha"].custo_mana:
-            self.jogo.narrar("Centelha requer 8 de Mana por lançamento. Sua capacidade atual é "
-                             f"{self.p.mana_maxima}.", "aviso")
+        self.jogo.apresentar_local("Santuário")
         pode_meditar = self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0
-        self.jogo.menu(*opcoes, ("Meditar", self.meditar, pode_meditar, "Consome 1 Seda lunar"),
-                       ("Voltar ao Esconderijo", self.esconderijo))
+        self.jogo.menu(
+            ("Torneio da Centelha", self.menu_torneio),
+            ("Meditar", self.meditar, pode_meditar, "Consome 1 Seda lunar"),
+            ("Voltar ao Esconderijo", self.esconderijo),
+        )
+
+    def menu_torneio(self) -> None:
+        self.jogo.narrar("Escolha um guardião. Cada desafio custa duas Sedas lunares.", "local")
+        opcoes = [
+            (f"Enfrentar {guardiao.nome}", partial(self.torneio, magia),
+             magia not in self.p.habilidades and self.p.mochila["Seda lunar"] >= CUSTO_TORNEIO,
+             "Magia já aprendida" if magia in self.p.habilidades else f"2 Sedas lunares · {magia}")
+            for magia, guardiao in GUARDIOES.items()
+        ]
+        self.jogo.menu(*opcoes, ("Voltar", self.santuario))
 
     def meditar(self) -> None:
         if self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0:
@@ -307,15 +308,18 @@ class Mundo:
             self.jogo.narrar("A seda se desfaz. Sua Mana foi restaurada.", "ganho")
             self.santuario()
 
-    def torneio(self, item: str) -> None:
-        self.p.mochila[item] -= 1
+    def torneio(self, magia: str) -> None:
+        if (self.no_torneio or magia not in GUARDIOES or magia in self.p.habilidades
+                or self.p.mochila["Seda lunar"] < CUSTO_TORNEIO):
+            return
+        self.p.mochila["Seda lunar"] -= CUSTO_TORNEIO
         self.no_torneio = True
-        inimigo = criar_inimigo("Campeão do santuário", 4, 90, 2, "Maça", "Gibão acolchoado")
-        self.jogo.iniciar_combate(inimigo, self.vencer_torneio, self.morrer)
+        inimigo = GUARDIOES[magia].criar(self.p.nivel)
+        self.jogo.iniciar_combate(inimigo, partial(self.vencer_torneio, magia), self.morrer)
 
-    def vencer_torneio(self) -> None:
+    def vencer_torneio(self, magia: str) -> None:
         self.no_torneio = False
-        self.p.habilidades.add("Centelha")
-        self.p.trofeus.add("Torneio da Centelha")
-        self.jogo.narrar("Você aprende Centelha, um golpe baseado em INT.")
+        self.p.habilidades.add(magia)
+        self.p.trofeus.add(f"Torneio da Centelha · {magia}")
+        self.jogo.narrar(f"Você aprende {magia}.", "ganho")
         self.santuario()
