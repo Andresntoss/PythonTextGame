@@ -190,6 +190,8 @@ class TesteJogo(unittest.TestCase):
         jogo.mundo.viajar("Santuário")
         self.escolher(jogo, "Torneio da Centelha")
         self.escolher(jogo, "Enfrentar Guardião da Centelha")
+        self.assertFalse(jogo.opcoes[1].habilitada)
+        self.escolher(jogo, "Pagar 2 Sedas")
         self.assertFalse(jogo.mundo.pode_navegar)
         self.assertEqual(p.mochila["Seda lunar"], 0)
         self.assertGreaterEqual(jogo.combate.inimigo.vida, 230)
@@ -204,6 +206,21 @@ class TesteJogo(unittest.TestCase):
         expedicao = jogo.mundo.expedicao
         expedicao.vencer_combate(1)
         self.assertEqual(jogo.mundo.forrageios, 3)
+
+    def test_torneio_aceita_fragmento_sem_gastar_sedas(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.mochila.update({"Seda lunar": 2, "Fragmento arcano": 1})
+        jogo.mundo.viajar("Santuário")
+        self.escolher(jogo, "Torneio da Centelha")
+        self.escolher(jogo, "Enfrentar Guardião do Véu")
+        self.assertTrue(all(opcao.habilitada for opcao in jogo.opcoes[:2]))
+        self.escolher(jogo, "Voltar aos guardiões")
+        self.assertEqual((p.mochila["Seda lunar"], p.mochila["Fragmento arcano"]), (2, 1))
+        self.escolher(jogo, "Enfrentar Guardião do Véu")
+        self.escolher(jogo, "Pagar 1 Fragmento")
+        self.assertEqual(jogo.combate.inimigo.nome, "Guardião do Véu")
+        self.assertEqual((p.mochila["Seda lunar"], p.mochila["Fragmento arcano"]), (2, 0))
 
     def test_situacao_livre_nao_repete_e_corda_provisoria_funciona(self):
         jogo = self.escapar()
@@ -352,6 +369,23 @@ class TesteJogo(unittest.TestCase):
         cidade.produzir_mochila()
         self.assertEqual((p.capacidade, p.ouro, +p.mochila), (12, 0, Counter()))
         self.assertEqual(jogo.sons[-2:], ["venda", "craft"])
+
+    def test_quatro_slots_sao_independentes(self):
+        jogo = self.escapar()
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            for slot in (1, 2, 3, 4):
+                self.assertEqual(saves.resumo(slot), "Vazio")
+                jogo.personagem.nome = f"Campanha {slot}"
+                jogo.personagem.ouro = slot * 10
+                saves.salvar(slot, jogo)
+            self.assertEqual(
+                [saves.carregar(slot).personagem.ouro for slot in (1, 2, 3, 4)],
+                [10, 20, 30, 40],
+            )
+            self.assertIn("Campanha 3", saves.resumo(3))
+            self.assertIn("Campanha 4", saves.resumo(4))
+            self.assertRaises(ValueError, saves.caminho, 5)
 
     def test_dois_saves_bardo_e_corrupcao(self):
         jogo = self.escapar()
@@ -972,6 +1006,70 @@ class TesteJogo(unittest.TestCase):
         carregado = Salvamento.validar_personagem(ficha)
         self.assertEqual(carregado.mochila["Cogumelo raro"], 3)
         self.assertNotIn("Erva rara", carregado.mochila)
+
+    def test_missao_especial_completa_por_prova_e_persiste_no_save(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        mundo = jogo.mundo
+        mundo.cidade.taverna()
+        self.escolher(jogo, "Missões especiais")
+        self.assertFalse(jogo.opcoes[0].habilitada)
+        p.ganhar_xp(sum(xp_proximo(n) for n in range(1, 8)))
+        p.atributos["AGI"] = 4
+        mundo.especiais.menu_guilda()
+        ouro, xp = p.ouro, p.xp
+        self.escolher(jogo, "O farol apagado")
+        self.assertFalse(jogo.pode_salvar)
+        self.escolher(jogo, "Subir até o farol")
+        self.escolher(jogo, "Passar pela viga")
+        jogo.sorteio.randint = lambda a, b: 20
+        self.assertTrue(jogo.rolar_dado().passou)
+        self.escolher(jogo, "Concluir missão")
+        self.assertEqual((p.ouro, p.xp), (ouro + 12, xp + 80))
+        self.assertFalse(jogo.opcoes[0].habilitada)
+        mundo.especiais.concluir()
+        self.assertEqual((p.ouro, p.xp), (ouro + 12, xp + 80))
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            self.assertIn("farol_apagado", novo.mundo.especiais.concluidas)
+            novo.mundo.especiais.menu_guilda()
+            self.assertFalse(novo.opcoes[0].habilitada)
+
+    def test_missao_especial_permite_recuo_combate_e_consumir_item(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.ganhar_xp(sum(xp_proximo(n) for n in range(1, 8)))
+        p.descansar()
+        especiais = jogo.mundo.especiais
+        especiais.menu_guilda()
+        self.escolher(jogo, "O farol apagado")
+        self.escolher(jogo, "Conversar com a vigia")
+        self.escolher(jogo, "Seguir pela entrada dos fundos")
+        self.escolher(jogo, "Enfrentar o lobo")
+        self.assertEqual(jogo.combate.inimigo.nome, "Lobo acuado")
+        self.escolher(jogo, "Fugir")
+        self.escolher(jogo, "Confirmar fuga")
+        self.assertFalse(especiais.concluidas)
+        self.escolher(jogo, "O farol apagado")
+        self.escolher(jogo, "Subir até o farol")
+        p.mochila["Corda"] = 1
+        especiais.menu_cena()
+        self.escolher(jogo, "Subir com uma Corda")
+        self.assertEqual(p.mochila["Corda"], 0)
+        self.escolher(jogo, "Concluir missão")
+        self.assertIn("farol_apagado", especiais.concluidas)
+
+    def test_missao_especial_valida_destino_inexistente(self):
+        from copy import deepcopy
+        from especiais import validar_missao
+        from missoes_especiais import FAROL_APAGADO
+
+        missao = deepcopy(FAROL_APAGADO)
+        missao["cenas"]["cais"]["escolhas"] = [("Subir", "farool")]
+        with self.assertRaisesRegex(ValueError, 'Cena "cais".*"farool"'):
+            validar_missao(missao)
 
     def test_morte_mantem_mana_e_capitulo(self):
         jogo = self.escapar()

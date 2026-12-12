@@ -1,4 +1,4 @@
-"""Dois slots JSON locais com gravação atômica."""
+"""Quatro slots JSON locais com gravação atômica."""
 
 import json
 import os
@@ -20,7 +20,7 @@ from refino import validar_pedido
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 VERSAO = 2
-SLOTS = (1, 2)
+SLOTS = (1, 2, 3, 4)
 COLECOES = ("trofeus", "guardados", "habilidades")
 LOCAIS = ("Cidade", "Taverna", "Floresta", "Montanha", "Caverna",
           "Esconderijo", "Santuário")
@@ -96,6 +96,7 @@ class Salvamento:
         return {
             "versao": VERSAO, "personagem": ficha, "local": jogo.local,
             "viu_brasao": jogo.prologo.viu_brasao,
+            "missoes_especiais_concluidas": sorted(mundo.especiais.concluidas),
             "capitulo": jogo.capitulo.concluidos, "provas": jogo.capitulo.provas,
             "musicas": sorted(jogo.musicas), "trilha": jogo.trilha_esconderijo,
             "semanas": mundo.calendario.semanas,
@@ -177,6 +178,7 @@ class Salvamento:
         if local not in LOCAIS:
             raise ValueError("Local desconhecido.")
         mundo = jogo.mundo
+        mundo.especiais.concluidas = conjunto_textos(dados.get("missoes_especiais_concluidas", []))
         jogo.capitulo.concluidos = inteiro(dados, "capitulo", 0, 3)
         provas = dados["provas"]
         if type(provas) is not bool or (provas and jogo.capitulo.concluidos != 2):

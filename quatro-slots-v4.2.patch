@@ -1,0 +1,47 @@
+--- a/RPG.py
++++ b/RPG.py
+@@ -480,5 +480,5 @@
+     """Exibe os saves antes de iniciar uma campanha."""
+     raiz.title("RPG de texto · V4.2")
+-    raiz.geometry("650x340")
++    raiz.geometry("650x420")
+     painel = ttk.Frame(raiz, padding=25)
+     painel.pack(fill="both", expand=True)
+--- a/salvamento.py
++++ b/salvamento.py
+@@ -1,3 +1,3 @@
+-"""Dois slots JSON locais com gravação atômica."""
++"""Quatro slots JSON locais com gravação atômica."""
+ 
+ import json
+@@ -21,5 +21,5 @@
+ 
+ VERSAO = 2
+-SLOTS = (1, 2)
++SLOTS = (1, 2, 3, 4)
+ COLECOES = ("trofeus", "guardados", "habilidades")
+ LOCAIS = ("Cidade", "Taverna", "Floresta", "Montanha", "Caverna",
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -371,4 +371,21 @@
+         self.assertEqual(jogo.sons[-2:], ["venda", "craft"])
+ 
++    def test_quatro_slots_sao_independentes(self):
++        jogo = self.escapar()
++        with TemporaryDirectory() as pasta:
++            saves = Salvamento(Path(pasta))
++            for slot in (1, 2, 3, 4):
++                self.assertEqual(saves.resumo(slot), "Vazio")
++                jogo.personagem.nome = f"Campanha {slot}"
++                jogo.personagem.ouro = slot * 10
++                saves.salvar(slot, jogo)
++            self.assertEqual(
++                [saves.carregar(slot).personagem.ouro for slot in (1, 2, 3, 4)],
++                [10, 20, 30, 40],
++            )
++            self.assertIn("Campanha 3", saves.resumo(3))
++            self.assertIn("Campanha 4", saves.resumo(4))
++            self.assertRaises(ValueError, saves.caminho, 5)
++
+     def test_dois_saves_bardo_e_corrupcao(self):
+         jogo = self.escapar()

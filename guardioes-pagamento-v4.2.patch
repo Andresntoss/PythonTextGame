@@ -1,0 +1,103 @@
+--- a/guardioes.py
++++ b/guardioes.py
+@@ -5,5 +5,11 @@
+ from inimigos import criar_inimigo
+ 
+-CUSTO_TORNEIO = 2
++PAGAMENTOS_TORNEIO = {
++    "Seda lunar": (2, "Sedas lunares"),
++    "Fragmento arcano": (1, "Fragmento arcano"),
++}
++PRECO_TORNEIO = " ou ".join(
++    f"{quantidade} {nome}" for quantidade, nome in PAGAMENTOS_TORNEIO.values()
++)
+ 
+ 
+--- a/mundo.py
++++ b/mundo.py
+@@ -18,5 +18,5 @@
+ from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, dados_item, distribuir_pilhas
+ from personagem import Personagem
+-from guardioes import CUSTO_TORNEIO, GUARDIOES
++from guardioes import GUARDIOES, PAGAMENTOS_TORNEIO, PRECO_TORNEIO
+ from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
+ 
+@@ -301,13 +301,28 @@
+ 
+     def menu_torneio(self) -> None:
+-        self.jogo.narrar("Escolha um guardião. Cada desafio custa duas Sedas lunares.", "local")
++        self.jogo.narrar(f"Escolha um guardião. Cada desafio custa {PRECO_TORNEIO}.", "local")
++        tem_material = any(
++            self.p.mochila[item] >= quantidade
++            for item, (quantidade, _) in PAGAMENTOS_TORNEIO.items()
++        )
+         opcoes = [
+-            (f"Enfrentar {guardiao.nome}", partial(self.torneio, magia),
+-             magia not in self.p.habilidades and self.p.mochila["Seda lunar"] >= CUSTO_TORNEIO,
+-             "Magia já aprendida" if magia in self.p.habilidades else f"2 Sedas lunares · {magia}")
++            (f"Enfrentar {guardiao.nome}", partial(self.menu_pagamento_torneio, magia),
++             tem_material and magia not in self.p.habilidades,
++             "Magia já aprendida" if magia in self.p.habilidades else magia)
+             for magia, guardiao in GUARDIOES.items()
+         ]
+         self.jogo.menu(*opcoes, ("Voltar", self.santuario))
+ 
++    def menu_pagamento_torneio(self, magia: str) -> None:
++        if magia not in GUARDIOES or magia in self.p.habilidades or self.no_torneio:
++            return
++        self.jogo.narrar(f"Como deseja desafiar o {GUARDIOES[magia].nome}?", "local")
++        opcoes = [
++            (f"Pagar {quantidade} {nome}", partial(self.torneio, magia, item),
++             self.p.mochila[item] >= quantidade, f"Na mochila: {self.p.mochila[item]}")
++            for item, (quantidade, nome) in PAGAMENTOS_TORNEIO.items()
++        ]
++        self.jogo.menu(*opcoes, ("Voltar aos guardiões", self.menu_torneio))
++
+     def meditar(self) -> None:
+         if self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0:
+@@ -317,9 +332,12 @@
+             self.santuario()
+ 
+-    def torneio(self, magia: str) -> None:
+-        if (self.no_torneio or magia not in GUARDIOES or magia in self.p.habilidades
+-                or self.p.mochila["Seda lunar"] < CUSTO_TORNEIO):
++    def torneio(self, magia: str, item: str) -> None:
++        if (not self.pode_navegar or magia not in GUARDIOES or magia in self.p.habilidades
++                or item not in PAGAMENTOS_TORNEIO):
++            return
++        quantidade, _ = PAGAMENTOS_TORNEIO[item]
++        if self.p.mochila[item] < quantidade:
+             return
+-        self.p.mochila["Seda lunar"] -= CUSTO_TORNEIO
++        self.p.mochila[item] -= quantidade
+         self.no_torneio = True
+         inimigo = GUARDIOES[magia].criar(self.p.nivel)
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -191,4 +191,6 @@
+         self.escolher(jogo, "Torneio da Centelha")
+         self.escolher(jogo, "Enfrentar Guardião da Centelha")
++        self.assertFalse(jogo.opcoes[1].habilitada)
++        self.escolher(jogo, "Pagar 2 Sedas")
+         self.assertFalse(jogo.mundo.pode_navegar)
+         self.assertEqual(p.mochila["Seda lunar"], 0)
+@@ -206,4 +208,19 @@
+         self.assertEqual(jogo.mundo.forrageios, 3)
+ 
++    def test_torneio_aceita_fragmento_sem_gastar_sedas(self):
++        jogo = self.escapar()
++        p = jogo.personagem
++        p.mochila.update({"Seda lunar": 2, "Fragmento arcano": 1})
++        jogo.mundo.viajar("Santuário")
++        self.escolher(jogo, "Torneio da Centelha")
++        self.escolher(jogo, "Enfrentar Guardião do Véu")
++        self.assertTrue(all(opcao.habilitada for opcao in jogo.opcoes[:2]))
++        self.escolher(jogo, "Voltar aos guardiões")
++        self.assertEqual((p.mochila["Seda lunar"], p.mochila["Fragmento arcano"]), (2, 1))
++        self.escolher(jogo, "Enfrentar Guardião do Véu")
++        self.escolher(jogo, "Pagar 1 Fragmento")
++        self.assertEqual(jogo.combate.inimigo.nome, "Guardião do Véu")
++        self.assertEqual((p.mochila["Seda lunar"], p.mochila["Fragmento arcano"]), (2, 0))
++
+     def test_situacao_livre_nao_repete_e_corda_provisoria_funciona(self):
+         jogo = self.escapar()

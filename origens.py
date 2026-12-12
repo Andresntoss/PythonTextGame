@@ -1,6 +1,9 @@
 ETAPAS = [
     (
-        "NASCIMENTO", "Em que circunstâncias você nasceu?",
+        "NASCIMENTO", "Cada história tem um início. Suas escolhas no nascimento, na infância "
+        "e na juventude vão definir suas habilidades e seus atributos na vida "
+        "adulta. Talvez você cresça forte ou inteligente, rápido ou perspicaz.\n\n"
+        "Então me conte, em que circunstâncias você nasceu?",
         [
             ("Em uma família pobre", {"FOR": 1, "DES": 1, "INT": -1, "VIT": 1}),
             ("Em uma família rica", {"FOR": -2, "SOR": 1, "INT": 3}),

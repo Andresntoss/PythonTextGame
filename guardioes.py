@@ -4,7 +4,13 @@ from dataclasses import dataclass
 
 from inimigos import criar_inimigo
 
-CUSTO_TORNEIO = 2
+PAGAMENTOS_TORNEIO = {
+    "Seda lunar": (2, "Sedas lunares"),
+    "Fragmento arcano": (1, "Fragmento arcano"),
+}
+PRECO_TORNEIO = " ou ".join(
+    f"{quantidade} {nome}" for quantidade, nome in PAGAMENTOS_TORNEIO.values()
+)
 
 
 @dataclass(frozen=True)

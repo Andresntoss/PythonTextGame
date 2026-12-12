@@ -479,7 +479,7 @@ class Janela:
 def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
     """Exibe os saves antes de iniciar uma campanha."""
     raiz.title("RPG de texto · V4.2")
-    raiz.geometry("650x340")
+    raiz.geometry("650x420")
     painel = ttk.Frame(raiz, padding=25)
     painel.pack(fill="both", expand=True)
     ttk.Label(painel, text="RPG de texto", font=("TkDefaultFont", 20)).pack(pady=15)

@@ -11,12 +11,13 @@ from balanceamento import (
 )
 from calendario import Calendario
 from cidade import Cidade
+from especiais import Especiais
 from conteudo import SITUACOES, Contrato
 from guilda import pertence_regiao
 from expedicao import Expedicao
 from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, dados_item, distribuir_pilhas
 from personagem import Personagem
-from guardioes import CUSTO_TORNEIO, GUARDIOES
+from guardioes import GUARDIOES, PAGAMENTOS_TORNEIO, PRECO_TORNEIO
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ class Mundo:
         self.ultima_situacao: dict[str, str] = {}
         self.forrageios = MAX_FORRAGEIO
         self.cidade = Cidade(jogo)
+        self.especiais = Especiais(jogo)
         self.calendario = Calendario()
         self.no_torneio = False
         self.ocupado = False
@@ -52,6 +54,7 @@ class Mundo:
         return (
             self.liberado and self.expedicao is None and self.jogo.combate is None
             and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
+            and self.especiais.missao is None
             and not self.cidade.estalo.ativo and self.jogo.prova_pendente is None
         )
 
@@ -297,14 +300,29 @@ class Mundo:
         )
 
     def menu_torneio(self) -> None:
-        self.jogo.narrar("Escolha um guardião. Cada desafio custa duas Sedas lunares.", "local")
+        self.jogo.narrar(f"Escolha um guardião. Cada desafio custa {PRECO_TORNEIO}.", "local")
+        tem_material = any(
+            self.p.mochila[item] >= quantidade
+            for item, (quantidade, _) in PAGAMENTOS_TORNEIO.items()
+        )
         opcoes = [
-            (f"Enfrentar {guardiao.nome}", partial(self.torneio, magia),
-             magia not in self.p.habilidades and self.p.mochila["Seda lunar"] >= CUSTO_TORNEIO,
-             "Magia já aprendida" if magia in self.p.habilidades else f"2 Sedas lunares · {magia}")
+            (f"Enfrentar {guardiao.nome}", partial(self.menu_pagamento_torneio, magia),
+             tem_material and magia not in self.p.habilidades,
+             "Magia já aprendida" if magia in self.p.habilidades else magia)
             for magia, guardiao in GUARDIOES.items()
         ]
         self.jogo.menu(*opcoes, ("Voltar", self.santuario))
+
+    def menu_pagamento_torneio(self, magia: str) -> None:
+        if magia not in GUARDIOES or magia in self.p.habilidades or self.no_torneio:
+            return
+        self.jogo.narrar(f"Como deseja desafiar o {GUARDIOES[magia].nome}?", "local")
+        opcoes = [
+            (f"Pagar {quantidade} {nome}", partial(self.torneio, magia, item),
+             self.p.mochila[item] >= quantidade, f"Na mochila: {self.p.mochila[item]}")
+            for item, (quantidade, nome) in PAGAMENTOS_TORNEIO.items()
+        ]
+        self.jogo.menu(*opcoes, ("Voltar aos guardiões", self.menu_torneio))
 
     def meditar(self) -> None:
         if self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0:
@@ -313,11 +331,14 @@ class Mundo:
             self.jogo.narrar("A seda se desfaz. Sua Mana foi restaurada.", "ganho")
             self.santuario()
 
-    def torneio(self, magia: str) -> None:
-        if (self.no_torneio or magia not in GUARDIOES or magia in self.p.habilidades
-                or self.p.mochila["Seda lunar"] < CUSTO_TORNEIO):
+    def torneio(self, magia: str, item: str) -> None:
+        if (not self.pode_navegar or magia not in GUARDIOES or magia in self.p.habilidades
+                or item not in PAGAMENTOS_TORNEIO):
             return
-        self.p.mochila["Seda lunar"] -= CUSTO_TORNEIO
+        quantidade, _ = PAGAMENTOS_TORNEIO[item]
+        if self.p.mochila[item] < quantidade:
+            return
+        self.p.mochila[item] -= quantidade
         self.no_torneio = True
         inimigo = GUARDIOES[magia].criar(self.p.nivel)
         self.jogo.iniciar_combate(inimigo, partial(self.vencer_torneio, magia), self.morrer)

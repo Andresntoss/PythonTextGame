@@ -252,6 +252,7 @@ class Cidade:
             else f"Pagar {PRECO_BARDO} ouro ao bardo"
         )
         self.jogo.menu(*opcoes, *self.jogo.capitulo.opcoes_guilda(),
+                       ("Missões especiais", self.jogo.mundo.especiais.menu_guilda),
                        ("Conversar", self.conversar_guilda),
                        (rotulo, self.bardo, disponivel), ("Voltar", self.abrir))
 
