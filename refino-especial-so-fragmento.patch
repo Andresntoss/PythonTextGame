@@ -1,0 +1,57 @@
+--- a/refino.py
++++ b/refino.py
+@@ -32,5 +32,5 @@
+ 
+ def custo_refino(pedido: Counter[str], usar_fragmento: bool) -> Counter[str]:
+-    return pedido + Counter({FRAGMENTO_REFINO: 1}) if usar_fragmento else pedido
++    return Counter({FRAGMENTO_REFINO: 1}) if usar_fragmento else pedido
+ 
+ 
+@@ -42,5 +42,5 @@
+     arma = personagem.arma
+     dados = oferta(arma)
+-    if not arma or dados is None or not pedido:
++    if not arma or dados is None or (not usar_fragmento and not pedido):
+         return None
+     nivel, chance = dados
+--- a/cidade.py
++++ b/cidade.py
+@@ -88,5 +88,5 @@
+         )
+         self.jogo.narrar(f"{arma} → +{nivel + 1} · {chance}% de chance.{consequencia}")
+-        self.jogo.narrar(f"Materiais: {materiais}.")
++        self.jogo.narrar(f"Materiais para o refino normal: {materiais}.")
+         disponivel = self.pedido_refino <= self.p.mochila
+         opcoes = [
+@@ -99,5 +99,5 @@
+             opcoes.append((
+                 f"Refinar com {FRAGMENTO_REFINO}", partial(self.refinar, usar_fragmento=True),
+-                disponivel_especial, f"{chance_especial}% · materiais + 1 {FRAGMENTO_REFINO}",
++                disponivel_especial, f"{chance_especial}% · consome 1 {FRAGMENTO_REFINO}",
+             ))
+         self.jogo.menu(*opcoes, ("Voltar ao Armeiro", self.armeiro))
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -738,5 +738,5 @@
+         self.assertIsNone(oferta("Lança +10"))
+ 
+-    def test_fragmento_no_refino_tem_limite_exato_e_custo_extra(self):
++    def test_fragmento_no_refino_tem_limite_exato_e_custo_proprio(self):
+         jogo = self.escapar()
+         p = jogo.personagem
+@@ -745,5 +745,6 @@
+             p.arma = "Lança +9"
+             cidade.pedido_refino = Counter({"Fibra": 5})
+-            p.mochila = Counter({"Fibra": 5})
++            fibra = 5 if dado == 46 else 0
++            p.mochila = Counter({"Fibra": fibra})
+             cidade.menu_refino()
+             self.assertFalse(jogo.opcoes[1].habilitada)
+@@ -759,5 +760,6 @@
+             self.escolher(jogo, "Refinar com Fragmento arcano")
+             self.assertEqual(p.arma, arma_esperada)
+-            self.assertFalse(p.mochila)
++            self.assertEqual(p.mochila["Fragmento arcano"], 0)
++            self.assertEqual(p.mochila["Fibra"], fibra)
+ 
+         p.arma = "Lança +3"

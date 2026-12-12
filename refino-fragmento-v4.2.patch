@@ -1,0 +1,124 @@
+--- a/refino.py
++++ b/refino.py
+@@ -8,4 +8,5 @@
+ from personagem import Personagem
+ 
++FRAGMENTO_REFINO = "Fragmento arcano"
+ MATERIAIS_REFINO = ("Fibra", "Pelagem", "Minério", "Pedra lisa", "Erva simples")
+ 
+@@ -26,16 +27,34 @@
+ 
+ 
++def chance_com_fragmento(chance: int) -> float:
++    return min(100.0, chance * 1.5)
++
++
++def custo_refino(pedido: Counter[str], usar_fragmento: bool) -> Counter[str]:
++    return pedido + Counter({FRAGMENTO_REFINO: 1}) if usar_fragmento else pedido
++
++
+ def tentar(
+-    personagem: Personagem, pedido: Counter[str], sorteio: Random
++    personagem: Personagem, pedido: Counter[str], sorteio: Random, *,
++    usar_fragmento: bool = False,
+ ) -> bool | None:
+-    """Consome o pedido e altera apenas a peça que o jogador equipou."""
++    """Consome o custo escolhido e altera apenas a arma equipada."""
+     arma = personagem.arma
+     dados = oferta(arma)
+-    if not arma or dados is None or not pedido or not pedido <= personagem.mochila:
++    if not arma or dados is None or not pedido:
+         return None
+     nivel, chance = dados
++    if usar_fragmento and chance == 100:
++        return None
++    custo = custo_refino(pedido, usar_fragmento)
++    if not custo <= personagem.mochila:
++        return None
+     base, _ = separar_refino(arma)
+-    sucesso = chance == 100 or sorteio.randint(1, 100) <= chance
+-    personagem.mochila = +(personagem.mochila - pedido)
++    if usar_fragmento:
++        chance_especial = chance_com_fragmento(chance)
++        sucesso = chance_especial == 100 or sorteio.randint(1, 200) <= chance_especial * 2
++    else:
++        sucesso = chance == 100 or sorteio.randint(1, 100) <= chance
++    personagem.mochila = +(personagem.mochila - custo)
+     novo_nivel = nivel + 1 if sucesso else max(0, nivel - 1)
+     personagem.arma = f"{base} +{novo_nivel}" if novo_nivel else base
+--- a/cidade.py
++++ b/cidade.py
+@@ -13,5 +13,7 @@
+ from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
+ from itens import ITENS, dados_item
+-from refino import oferta, sortear_pedido, tentar
++from refino import (
++    FRAGMENTO_REFINO, chance_com_fragmento, custo_refino, oferta, sortear_pedido, tentar,
++)
+ from personagem import Personagem
+ 
+@@ -91,12 +93,19 @@
+         self.jogo.narrar(f"Materiais: {materiais}.")
+         disponivel = self.pedido_refino <= self.p.mochila
+-        self.jogo.menu(
+-            ("Confirmar refino", self.refinar, disponivel,
+-             "" if disponivel else "Faltam materiais"),
+-            ("Voltar ao Armeiro", self.armeiro),
+-        )
++        opcoes = [
++            ("Confirmar refino normal", self.refinar, disponivel,
++             f"{chance}%" if disponivel else "Faltam materiais"),
++        ]
++        if chance < 100:
++            disponivel_especial = custo_refino(self.pedido_refino, True) <= self.p.mochila
++            chance_especial = f"{chance_com_fragmento(chance):g}".replace(".", ",")
++            opcoes.append((
++                f"Refinar com {FRAGMENTO_REFINO}", partial(self.refinar, usar_fragmento=True),
++                disponivel_especial, f"{chance_especial}% · materiais + 1 {FRAGMENTO_REFINO}",
++            ))
++        self.jogo.menu(*opcoes, ("Voltar ao Armeiro", self.armeiro))
+ 
+-    def refinar(self) -> None:
+-        sucesso = tentar(self.p, self.pedido_refino, self.jogo.sorteio)
++    def refinar(self, *, usar_fragmento: bool = False) -> None:
++        sucesso = tentar(self.p, self.pedido_refino, self.jogo.sorteio, usar_fragmento=usar_fragmento)
+         if sucesso is None:
+             return
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -774,4 +774,35 @@
+         self.assertIsNone(oferta("Lança +10"))
+ 
++    def test_fragmento_no_refino_tem_limite_exato_e_custo_extra(self):
++        jogo = self.escapar()
++        p = jogo.personagem
++        cidade = jogo.mundo.cidade
++        for dado, arma_esperada in ((45, "Lança +10"), (46, "Lança +8")):
++            p.arma = "Lança +9"
++            cidade.pedido_refino = Counter({"Fibra": 5})
++            p.mochila = Counter({"Fibra": 5})
++            cidade.menu_refino()
++            self.assertFalse(jogo.opcoes[1].habilitada)
++            p.mochila["Fragmento arcano"] = 1
++            cidade.menu_refino()
++            self.assertIn("22,5%", jogo.opcoes[1].detalhe)
++
++            def rolar(minimo, maximo):
++                self.assertEqual((minimo, maximo), (1, 200))
++                return dado
++
++            jogo.sorteio.randint = rolar
++            self.escolher(jogo, "Refinar com Fragmento arcano")
++            self.assertEqual(p.arma, arma_esperada)
++            self.assertFalse(p.mochila)
++
++        p.arma = "Lança +3"
++        cidade.pedido_refino = Counter({"Fibra": 5})
++        p.mochila = Counter({"Fibra": 5, "Fragmento arcano": 1})
++        cidade.menu_refino()
++        self.assertIn("100%", jogo.opcoes[1].detalhe)
++        self.escolher(jogo, "Refinar com Fragmento arcano")
++        self.assertEqual(p.arma, "Lança +4")
++
+     def test_prova_abaixo_desvio_fixo_e_tocha(self):
+         from balanceamento import chance_prova

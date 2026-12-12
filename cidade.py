@@ -12,7 +12,9 @@ from estalo import Estalo
 from falas_bardo import FALAS_BARDO
 from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from itens import ITENS, dados_item
-from refino import oferta, sortear_pedido, tentar
+from refino import (
+    FRAGMENTO_REFINO, chance_com_fragmento, custo_refino, oferta, sortear_pedido, tentar,
+)
 from personagem import Personagem
 
 if TYPE_CHECKING:
@@ -88,16 +90,23 @@ class Cidade:
             f" Na falha, a arma volta para +{nivel - 1}." if chance < 100 else ""
         )
         self.jogo.narrar(f"{arma} → +{nivel + 1} · {chance}% de chance.{consequencia}")
-        self.jogo.narrar(f"Materiais: {materiais}.")
+        self.jogo.narrar(f"Materiais para o refino normal: {materiais}.")
         disponivel = self.pedido_refino <= self.p.mochila
-        self.jogo.menu(
-            ("Confirmar refino", self.refinar, disponivel,
-             "" if disponivel else "Faltam materiais"),
-            ("Voltar ao Armeiro", self.armeiro),
-        )
+        opcoes = [
+            ("Confirmar refino normal", self.refinar, disponivel,
+             f"{chance}%" if disponivel else "Faltam materiais"),
+        ]
+        if chance < 100:
+            disponivel_especial = custo_refino(self.pedido_refino, True) <= self.p.mochila
+            chance_especial = f"{chance_com_fragmento(chance):g}".replace(".", ",")
+            opcoes.append((
+                f"Refinar com {FRAGMENTO_REFINO}", partial(self.refinar, usar_fragmento=True),
+                disponivel_especial, f"{chance_especial}% · consome 1 {FRAGMENTO_REFINO}",
+            ))
+        self.jogo.menu(*opcoes, ("Voltar ao Armeiro", self.armeiro))
 
-    def refinar(self) -> None:
-        sucesso = tentar(self.p, self.pedido_refino, self.jogo.sorteio)
+    def refinar(self, *, usar_fragmento: bool = False) -> None:
+        sucesso = tentar(self.p, self.pedido_refino, self.jogo.sorteio, usar_fragmento=usar_fragmento)
         if sucesso is None:
             return
         self.pedido_refino = sortear_pedido(self.jogo.sorteio)

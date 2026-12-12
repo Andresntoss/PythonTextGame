@@ -7,6 +7,7 @@ from balanceamento import CHANCES_REFINO, UNIDADES_REFINO
 from itens import dados_item, separar_refino
 from personagem import Personagem
 
+FRAGMENTO_REFINO = "Fragmento arcano"
 MATERIAIS_REFINO = ("Fibra", "Pelagem", "Minério", "Pedra lisa", "Erva simples")
 
 
@@ -25,18 +26,36 @@ def oferta(arma: str | None) -> tuple[int, int] | None:
     return nivel, CHANCES_REFINO[nivel]
 
 
+def chance_com_fragmento(chance: int) -> float:
+    return min(100.0, chance * 1.5)
+
+
+def custo_refino(pedido: Counter[str], usar_fragmento: bool) -> Counter[str]:
+    return Counter({FRAGMENTO_REFINO: 1}) if usar_fragmento else pedido
+
+
 def tentar(
-    personagem: Personagem, pedido: Counter[str], sorteio: Random
+    personagem: Personagem, pedido: Counter[str], sorteio: Random, *,
+    usar_fragmento: bool = False,
 ) -> bool | None:
-    """Consome o pedido e altera apenas a peça que o jogador equipou."""
+    """Consome o custo escolhido e altera apenas a arma equipada."""
     arma = personagem.arma
     dados = oferta(arma)
-    if not arma or dados is None or not pedido or not pedido <= personagem.mochila:
+    if not arma or dados is None or (not usar_fragmento and not pedido):
         return None
     nivel, chance = dados
+    if usar_fragmento and chance == 100:
+        return None
+    custo = custo_refino(pedido, usar_fragmento)
+    if not custo <= personagem.mochila:
+        return None
     base, _ = separar_refino(arma)
-    sucesso = chance == 100 or sorteio.randint(1, 100) <= chance
-    personagem.mochila = +(personagem.mochila - pedido)
+    if usar_fragmento:
+        chance_especial = chance_com_fragmento(chance)
+        sucesso = chance_especial == 100 or sorteio.randint(1, 200) <= chance_especial * 2
+    else:
+        sucesso = chance == 100 or sorteio.randint(1, 100) <= chance
+    personagem.mochila = +(personagem.mochila - custo)
     novo_nivel = nivel + 1 if sucesso else max(0, nivel - 1)
     personagem.arma = f"{base} +{novo_nivel}" if novo_nivel else base
     return sucesso

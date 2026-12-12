@@ -773,6 +773,39 @@ class TesteJogo(unittest.TestCase):
         self.assertFalse(p.mochila)
         self.assertIsNone(oferta("Lança +10"))
 
+    def test_fragmento_no_refino_tem_limite_exato_e_custo_proprio(self):
+        jogo = self.escapar()
+        p = jogo.personagem
+        cidade = jogo.mundo.cidade
+        for dado, arma_esperada in ((45, "Lança +10"), (46, "Lança +8")):
+            p.arma = "Lança +9"
+            cidade.pedido_refino = Counter({"Fibra": 5})
+            fibra = 5 if dado == 46 else 0
+            p.mochila = Counter({"Fibra": fibra})
+            cidade.menu_refino()
+            self.assertFalse(jogo.opcoes[1].habilitada)
+            p.mochila["Fragmento arcano"] = 1
+            cidade.menu_refino()
+            self.assertIn("22,5%", jogo.opcoes[1].detalhe)
+
+            def rolar(minimo, maximo):
+                self.assertEqual((minimo, maximo), (1, 200))
+                return dado
+
+            jogo.sorteio.randint = rolar
+            self.escolher(jogo, "Refinar com Fragmento arcano")
+            self.assertEqual(p.arma, arma_esperada)
+            self.assertEqual(p.mochila["Fragmento arcano"], 0)
+            self.assertEqual(p.mochila["Fibra"], fibra)
+
+        p.arma = "Lança +3"
+        cidade.pedido_refino = Counter({"Fibra": 5})
+        p.mochila = Counter({"Fibra": 5, "Fragmento arcano": 1})
+        cidade.menu_refino()
+        self.assertIn("100%", jogo.opcoes[1].detalhe)
+        self.escolher(jogo, "Refinar com Fragmento arcano")
+        self.assertEqual(p.arma, "Lança +4")
+
     def test_prova_abaixo_desvio_fixo_e_tocha(self):
         from balanceamento import chance_prova
         from modelos_conteudo import Evento
