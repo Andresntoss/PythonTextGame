@@ -11,6 +11,7 @@ from balanceamento import (
     DESCANSOS_MENSAIS, FURIA_MAXIMA, MANA_BASE, MAX_FORRAGEIO,
 )
 from calendario import Calendario
+from capitulo_1 import RESULTADOS_CAPITULO
 from estalo import VITORIAS_ANTES_TRAPACA
 from guilda import CATALOGO, LIMITE_QUADRO
 from itens import ITENS, dados_item, espacos_ocupados
@@ -19,6 +20,7 @@ from missoes_especiais import IDS_ANTIGOS
 from personagem import Personagem, validar_nome
 from refino import validar_pedido
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
+from mundo import CAPACIDADES_BAU
 
 VERSAO = 2
 SLOTS = (1, 2, 3, 4)
@@ -97,9 +99,11 @@ class Salvamento:
         return {
             "versao": VERSAO, "personagem": ficha, "local": jogo.local,
             "viu_brasao": jogo.prologo.viu_brasao,
+            "capacidade_bau": mundo.capacidade_bau, "bau": dict(mundo.bau),
             "recompensas_especiais_pendentes": dict(mundo.especiais.pendentes),
             "missoes_especiais_concluidas": sorted(mundo.especiais.concluidas),
             "capitulo": jogo.capitulo.concluidos, "provas": jogo.capitulo.provas,
+            "resultados_capitulo": sorted(jogo.capitulo.resultados),
             "musicas": sorted(jogo.musicas), "trilha": jogo.trilha_esconderijo,
             "semanas": mundo.calendario.semanas,
             "mantimentos": mundo.calendario.mantimentos,
@@ -180,6 +184,22 @@ class Salvamento:
         if local not in LOCAIS:
             raise ValueError("Local desconhecido.")
         mundo = jogo.mundo
+        capacidade = dados.get("capacidade_bau", 0)
+        bau = dados.get("bau", {})
+        if type(capacidade) is not int or capacidade not in CAPACIDADES_BAU:
+            raise ValueError("Capacidade do baú inválida.")
+        if not isinstance(bau, dict) or any(
+            type(qtd) is not int or qtd <= 0 for qtd in bau.values()
+        ):
+            raise ValueError("Conteúdo do baú inválido.")
+        try:
+            carga = Counter(bau)
+            if espacos_ocupados(carga) > capacidade:
+                raise ValueError("O baú excede a capacidade.")
+        except KeyError as erro:
+            raise ValueError("Item desconhecido no baú.") from erro
+        mundo.capacidade_bau = capacidade
+        mundo.bau = carga
         concluidas = conjunto_textos(dados.get("missoes_especiais_concluidas", []))
         mundo.especiais.concluidas = {IDS_ANTIGOS.get(id, id) for id in concluidas}
         pendentes = dados.get("recompensas_especiais_pendentes", {})
@@ -194,6 +214,10 @@ class Salvamento:
         if type(provas) is not bool or (provas and jogo.capitulo.concluidos != 2):
             raise ValueError("Progresso do capítulo inválido.")
         jogo.capitulo.provas = provas
+        resultados = conjunto_textos(dados.get("resultados_capitulo", []))
+        if not resultados <= RESULTADOS_CAPITULO:
+            raise ValueError("Resultados do capítulo inválidos.")
+        jogo.capitulo.resultados = resultados
         jogo.musicas = conjunto_textos(dados["musicas"])
         trilha = dados["trilha"]
         if (

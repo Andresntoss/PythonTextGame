@@ -47,6 +47,7 @@ class Combate:
         self.rolagens: list[tuple[str, int]] = []
         self.veu = 0
         self.veneno = 0
+        self.efeitos_encerrados: list[str] = []
         self.acao_prevista = self.escolher_inimigo()
         self.acao_jogador_pendente: str | None = None
         self.passos_adversario: Iterator[tuple[str, bool]] | None = None
@@ -94,11 +95,19 @@ class Combate:
         self.efeitos.clear()
         self.rolagens.clear()
         self.dado_inimigo_exibido = False
-        mensagens = self.aplicar_veneno()
+        mensagens = self.efeitos_encerrados.copy()
+        self.efeitos_encerrados.clear()
+        mensagens.extend(self.aplicar_veneno())
         if not self.inimigo.vida:
             return mensagens
         mensagens.extend(self.executar(self.jogador, self.inimigo, acao, self.acao_prevista))
         if self.inimigo.vida:
+            if self.veu:
+                turno = self.turno_efeito("Véu", self.veu)
+                mensagens.append(
+                    f"Véu ativo · −{REDUCAO_VEU_PERCENTUAL}% de dano recebido "
+                    f"· turno {turno}."
+                )
             self.acao_jogador_pendente = acao
         else:
             self.veu = max(0, self.veu - 1)
@@ -124,17 +133,28 @@ class Combate:
             self.passos_adversario.close()
             self.passos_adversario = None
             self.acao_jogador_pendente = None
-            self.veu = max(0, self.veu - 1)
+            self.veu = self.consumir_turno_efeito("Véu", self.veu)
             if self.jogador.vida:
                 self.acao_prevista = self.escolher_inimigo()
         return mensagem
 
+    @staticmethod
+    def turno_efeito(nome: str, restante: int) -> str:
+        total = MAGIAS[nome].turnos
+        return f"{total - restante + 1}/{total}"
+
+    def consumir_turno_efeito(self, nome: str, restante: int) -> int:
+        if restante == 1:
+            self.efeitos_encerrados.append(f"Efeito do {nome} acabou.")
+        return max(0, restante - 1)
+
     def aplicar_veneno(self) -> list[str]:
         if not self.veneno:
             return []
-        self.veneno -= 1
+        turno = self.turno_efeito("Veneno", self.veneno)
+        self.veneno = self.consumir_turno_efeito("Veneno", self.veneno)
         dano = self.inimigo.sofrer_dano(VENENO_BASE + self.jogador.atributos["INT"])
-        return [f"Veneno. {self.inimigo.nome} perde {dano} de vida."]
+        return [f"Veneno ativo · turno {turno}. {self.inimigo.nome} perde {dano} de vida."]
 
     def executar(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
@@ -155,10 +175,10 @@ class Combate:
             ator.mana -= magia.custo_mana
             if acao == "Véu":
                 self.veu = magia.turnos
-                yield "O Véu reduz o dano recebido em 25% por três rodadas.", True
+                yield f"{ator.nome}: Véu.", True
             elif acao == "Veneno":
                 self.veneno = magia.turnos
-                yield f"{alvo.nome} foi envenenado por três rodadas.", True
+                yield f"{alvo.nome} foi envenenado por {magia.turnos} rodadas.", True
             else:
                 yield f"{ator.nome}: {acao}.", False
                 yield from self.passos_ataque(ator, alvo, acao, resposta)

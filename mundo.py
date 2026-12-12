@@ -15,13 +15,24 @@ from especiais import Especiais
 from conteudo import SITUACOES, Contrato
 from guilda import pertence_regiao
 from expedicao import Expedicao
-from itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, dados_item, distribuir_pilhas
+from itens import (
+    ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, Pilha, dados_item,
+    distribuir_pilhas, espacos_ocupados,
+)
 from personagem import Personagem
 from guardioes import GUARDIOES, PAGAMENTOS_TORNEIO, PRECO_TORNEIO
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 if TYPE_CHECKING:
     from jogo import Jogo
+
+
+MELHORIAS_BAU = {
+    0: (2, 30, {}),
+    2: (4, 45, {"Fibra": 5, "Pelagem": 2}),
+    4: (6, 60, {"Fibra": 7, "Minério": 3, "Cristal bruto": 1}),
+}
+CAPACIDADES_BAU = (0, *(melhoria[0] for melhoria in MELHORIAS_BAU.values()))
 
 
 class Mundo:
@@ -36,6 +47,8 @@ class Mundo:
         self.cidade = Cidade(jogo)
         self.especiais = Especiais(jogo)
         self.calendario = Calendario()
+        self.capacidade_bau = 0
+        self.bau: Counter[str] = Counter()
         self.no_torneio = False
         self.ocupado = False
         self.destinos = {
@@ -229,7 +242,78 @@ class Mundo:
             ("Melhorar atributos", self.atributos, self.p.pontos > 0),
             ("Conquistas", self.conquistas),
             ("Músicas", self.menu_musicas),
+            ("Baú", self.menu_bau),
         )
+
+    def menu_bau(self) -> None:
+        opcoes = []
+        if self.capacidade_bau:
+            ocupados = espacos_ocupados(self.bau)
+            self.jogo.narrar(f"Baú · {ocupados}/{self.capacidade_bau} espaços.", "local")
+            opcoes.extend((
+                ("Guardar itens", partial(self.menu_transferir_bau, True), bool(+self.p.mochila)),
+                ("Retirar itens", partial(self.menu_transferir_bau, False), bool(self.bau)),
+            ))
+        melhoria = MELHORIAS_BAU.get(self.capacidade_bau)
+        if melhoria:
+            capacidade, ouro, materiais = melhoria
+            acao = "Comprar baú" if not self.capacidade_bau else f"Ampliar baú para {capacidade} espaços"
+            custo = " + ".join([f"{ouro} ouro", *(f"{qtd} {nome}" for nome, qtd in materiais.items())])
+            opcoes.append((acao, self.melhorar_bau, self.pode_melhorar_bau(ouro, materiais), custo))
+        self.jogo.menu(*opcoes, ("Voltar ao Esconderijo", self.esconderijo))
+
+    def pode_melhorar_bau(self, ouro: int, materiais: dict[str, int]) -> bool:
+        return self.p.ouro >= ouro and all(
+            self.p.mochila[nome] >= quantidade for nome, quantidade in materiais.items()
+        )
+
+    def melhorar_bau(self) -> None:
+        melhoria = MELHORIAS_BAU.get(self.capacidade_bau)
+        if not melhoria:
+            return
+        capacidade, ouro, materiais = melhoria
+        if not self.pode_melhorar_bau(ouro, materiais):
+            return
+        self.p.ouro -= ouro
+        self.p.mochila.subtract(materiais)
+        self.p.mochila = +self.p.mochila
+        self.capacidade_bau = capacidade
+        self.jogo.narrar(f"Seu baú agora tem {capacidade} espaços.", "ganho")
+        self.menu_bau()
+
+    def pode_transferir_bau(self, nome: str, guardar: bool) -> bool:
+        if not self.capacidade_bau:
+            return False
+        if not guardar:
+            return self.bau[nome] > 0 and self.p.pode_carregar(nome)
+        carga = self.bau.copy()
+        carga[nome] += 1
+        return self.p.mochila[nome] > 0 and espacos_ocupados(carga) <= self.capacidade_bau
+
+    def menu_transferir_bau(self, guardar: bool) -> None:
+        origem = self.p.mochila if guardar else self.bau
+        acao = "Guardar" if guardar else "Retirar"
+        opcoes = [
+            (f"{acao} 1 {nome}", partial(self.transferir_bau, nome, guardar),
+             self.pode_transferir_bau(nome, guardar), f"Disponível · {quantidade}",
+             dados_item(nome).raridade)
+            for nome, quantidade in origem.items() if quantidade > 0
+        ]
+        self.jogo.menu(*opcoes, ("Voltar ao baú", self.menu_bau))
+
+    def transferir_bau(self, nome: str, guardar: bool) -> None:
+        if not self.pode_transferir_bau(nome, guardar):
+            return
+        origem, destino = (
+            (self.p.mochila, self.bau) if guardar else (self.bau, self.p.mochila)
+        )
+        origem[nome] -= 1
+        if not origem[nome]:
+            del origem[nome]
+        destino[nome] += 1
+        local = "No baú" if guardar else "Na mochila"
+        self.jogo.narrar(f"{local} · {nome} ×{destino[nome]}.", "ganho")
+        self.menu_transferir_bau(guardar)
 
     def descansar(self) -> None:
         if (self.p.vida == self.p.vida_maxima and self.p.estamina == self.p.estamina_maxima

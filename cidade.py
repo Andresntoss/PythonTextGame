@@ -281,8 +281,18 @@ class Cidade:
     def aceitar(self, contrato: Contrato) -> None:
         self.contrato = contrato
         self.ciclo_aceite = self.jogo.mundo.calendario.ciclo
-        self.jogo.narrar(f"Contrato aceito: {contrato.nome}.")
+        self.jogo.narrar(
+            f"Contrato aceito: {contrato.nome}. Vá até {regiao_contrato(contrato)}."
+        )
         self.menu_taverna()
+
+    def resumo_contrato(self) -> str:
+        contrato = self.contrato
+        if contrato is None:
+            return "Nenhum contrato ativo"
+        if self.contrato_pronto:
+            return f"{contrato.nome}\nEntregue na Taverna da Guilda"
+        return f"{contrato.nome}\nDestino · {regiao_contrato(contrato)}"
 
     def abandonar(self) -> None:
         self.contrato = None

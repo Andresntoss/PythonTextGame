@@ -114,16 +114,21 @@ class TesteJogo(unittest.TestCase):
         jogo.mundo.viajar("Cidade")
         self.escolher(jogo, "Taverna")
         self.escolher(jogo, "Encontrar o coletor")
+        cidade = jogo.mundo.cidade
+        self.assertIn("Contrato aceito: Encontrar o coletor. Vá até Floresta.", jogo.historico)
+        self.assertEqual(cidade.resumo_contrato(), "Encontrar o coletor\nDestino · Floresta")
         jogo.mundo.viajar("Floresta")
         self.escolher(jogo, "Lv 1–10")
         self.escolher(jogo, "Encontrar o coletor")
         self.resolver_expedicao(jogo)
-        self.assertTrue(jogo.mundo.cidade.contrato_pronto)
+        self.assertTrue(cidade.contrato_pronto)
+        self.assertIn("Entregue na Taverna da Guilda", cidade.resumo_contrato())
         self.assertEqual(jogo.personagem.ouro, 0)
         jogo.mundo.viajar("Cidade")
         self.escolher(jogo, "Taverna")
         self.escolher(jogo, "Entregar")
         self.assertEqual(jogo.personagem.ouro, 18)
+        self.assertEqual(cidade.resumo_contrato(), "Nenhum contrato ativo")
         self.assertFalse(any(o.texto.startswith("Encontrar") for o in jogo.opcoes))
         self.escolher(jogo, "Voltar")
         jogo.personagem.mochila["Fibra"] = 10
@@ -135,6 +140,57 @@ class TesteJogo(unittest.TestCase):
         forca = jogo.personagem.atributos["FOR"]
         self.escolher(jogo, "FOR")
         self.assertEqual(jogo.personagem.atributos["FOR"], forca + 1)
+
+    def test_bau_compra_melhorias_limites_e_save(self):
+        jogo = self.escapar()
+        mundo = jogo.mundo
+        p = jogo.personagem
+        p.ouro = 135
+        self.escolher(jogo, "Baú")
+        self.escolher(jogo, "Comprar baú")
+        self.assertEqual((mundo.capacidade_bau, p.ouro), (2, 105))
+
+        p.mochila.clear()
+        p.mochila.update({"Espada simples +2": 1, "Fibra": 6})
+        self.escolher(jogo, "Guardar itens")
+        self.escolher(jogo, "Guardar 1 Espada simples +2")
+        for _ in range(5):
+            self.escolher(jogo, "Guardar 1 Fibra")
+        self.assertFalse(mundo.pode_transferir_bau("Fibra", True))
+        self.assertEqual(p.mochila["Fibra"], 1)
+
+        p.mochila.clear()
+        p.mochila["Pelagem"] = 20
+        self.assertFalse(mundo.pode_transferir_bau("Espada simples +2", False))
+        mundo.transferir_bau("Espada simples +2", False)
+        self.assertEqual(mundo.bau["Espada simples +2"], 1)
+
+        p.mochila.clear()
+        p.mochila.update({"Fibra": 5, "Pelagem": 2})
+        mundo.melhorar_bau()
+        self.assertEqual((mundo.capacidade_bau, p.ouro), (4, 60))
+        self.assertFalse(p.mochila)
+        p.mochila.update({"Fibra": 7, "Minério": 3, "Cristal bruto": 1})
+        mundo.melhorar_bau()
+        self.assertEqual((mundo.capacidade_bau, p.ouro), (6, 0))
+        self.assertFalse(p.mochila)
+
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            self.assertEqual(novo.mundo.capacidade_bau, 6)
+            self.assertEqual(novo.mundo.bau, {"Espada simples +2": 1, "Fibra": 5})
+            novo.mundo.transferir_bau("Espada simples +2", False)
+            self.assertEqual(novo.personagem.mochila["Espada simples +2"], 1)
+            self.assertEqual(novo.mundo.bau, {"Fibra": 5})
+            dados = saves.exportar(jogo)
+            dados.pop("capacidade_bau")
+            dados.pop("bau")
+            saves.caminho(2).write_text(json.dumps(dados), encoding="utf-8")
+            antigo = saves.carregar(2)
+            self.assertEqual(antigo.mundo.capacidade_bau, 0)
+            self.assertFalse(antigo.mundo.bau)
 
     def test_expedicao_livre_confirma_xp_sem_ouro(self):
         for regiao in SITUACOES:
@@ -529,17 +585,88 @@ class TesteJogo(unittest.TestCase):
         jogo.mundo.cidade.taverna()
         self.escolher(jogo, "História")
         self.escolher(jogo, "Conversar com o cozinheiro")
-        self.escolher(jogo, "Aproximar do acampamento")
+        self.escolher(jogo, "Preparar a fuga do cozinheiro")
         self.escolher(jogo, "Usar a passagem")
         jogo.sorteio.randint = lambda a, b: 20
         self.escolher(jogo, "Esperar o clarão")
         self.assertTrue(jogo.rolar_dado().passou)
         self.escolher(jogo, "Enfrentar o comandante")
         self.vencer(jogo)
+        self.escolher(jogo, "Escoltar o cozinheiro")
         self.escolher(jogo, "Voltar à Guilda")
+        self.assertTrue({"originais", "testemunho_cozinheiro"} <= capitulo.resultados)
         self.escolher(jogo, "Apresentar as provas")
+        self.assertTrue(any("suspende os acordos" in linha for linha in jogo.historico))
         self.assertEqual(capitulo.concluidos, 3)
         self.assertEqual(capitulo.opcoes_guilda(), [])
+
+    def test_capitulo_testemunha_abre_recibo_e_persiste(self):
+        jogo = self.escapar()
+        personagem = jogo.personagem
+        personagem.atributos["FOR"] = 20
+        personagem.descansar()
+        personagem.ganhar_xp(sum(xp_proximo(nivel) for nivel in range(1, 20)))
+        capitulo = jogo.capitulo
+        capitulo.iniciar()
+        capitulo.portas()
+        self.escolher(jogo, "Abrir a porta azul")
+        self.escolher(jogo, "Soltar o carregador")
+        self.vencer(jogo)
+        self.escolher(jogo, "Levar os indícios")
+        self.assertEqual(capitulo.resultados, {"testemunha_cais"})
+
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            dados = saves.exportar(jogo)
+            dados.pop("resultados_capitulo")
+            saves.caminho(2).write_text(json.dumps(dados), encoding="utf-8")
+            self.assertFalse(saves.carregar(2).capitulo.resultados)
+
+            novo = saves.carregar(1)
+            self.assertEqual(novo.capitulo.resultados, {"testemunha_cais"})
+            novo.capitulo.iniciar()
+            self.escolher(novo, "Investigar o depósito")
+            self.escolher(novo, "Pedir à testemunha")
+            self.escolher(novo, "Levar o recibo")
+            self.escolher(novo, "Guardar as coordenadas")
+            self.assertEqual(
+                novo.capitulo.resultados,
+                {"testemunha_cais", "recibo", "chefe_colaborou"},
+            )
+
+    def test_capitulo_alerta_e_audiencia_com_ou_sem_originais(self):
+        for interceptar in (False, True):
+            with self.subTest(interceptar=interceptar):
+                jogo = self.escapar()
+                personagem = jogo.personagem
+                personagem.atributos["FOR"] = 80
+                personagem.atributos["VIT"] = 50
+                personagem.recalcular_vida()
+                personagem.descansar()
+                personagem.ganhar_xp(sum(xp_proximo(nivel) for nivel in range(1, 30)))
+                capitulo = jogo.capitulo
+                capitulo.concluidos = 2
+                capitulo.resultados.update({"recibo", "chefe_colaborou"})
+                capitulo.iniciar()
+                self.escolher(jogo, "Avançar pela entrada")
+                for _ in range(2):
+                    self.vencer(jogo)
+                self.escolher(jogo, "Enfrentar o comandante")
+                self.vencer(jogo)
+                self.assertNotIn("originais", capitulo.visitados)
+                if interceptar:
+                    self.escolher(jogo, "Interceptar o mensageiro")
+                self.escolher(jogo, "Voltar à Guilda")
+                self.assertEqual("originais" in capitulo.resultados, interceptar)
+                with TemporaryDirectory() as pasta:
+                    saves = Salvamento(Path(pasta))
+                    saves.salvar(1, jogo)
+                    novo = saves.carregar(1)
+                    self.assertEqual(novo.capitulo.resultados, capitulo.resultados)
+                    self.escolher(novo, "Apresentar as provas")
+                    frase = "suspende os acordos" if interceptar else "atribui as ordens"
+                    self.assertTrue(any(frase in linha for linha in novo.historico))
 
     def test_musica_por_entrega_e_migracao_antiga(self):
         jogo = self.escapar()
@@ -684,15 +811,24 @@ class TesteJogo(unittest.TestCase):
         p.habilidades = {"Véu", "Veneno"}
         alvo = criar_inimigo("Alvo", 1, 400, 0)
         combate = Combate(p, alvo, SorteioPrevisivel())
-        combate.rodada("Véu")
+        mensagens = combate.rodada("Véu")
+        self.assertTrue(any("turno 1/3" in msg and "Véu ativo" in msg for msg in mensagens))
         self.assertEqual(combate.veu, 2)
         self.assertEqual(p.mana, p.mana_maxima - 7)
-        combate.rodada("Veneno")
+        mensagens = combate.rodada("Veneno")
+        self.assertTrue(any("Véu ativo" in msg and "turno 2/3" in msg for msg in mensagens))
         self.assertEqual((combate.veneno, alvo.vida), (3, 400))
-        for restante in (2, 1, 0):
-            combate.rodada("Ataque fraco")
-            self.assertEqual(combate.veneno, restante)
+        for turno in range(1, 4):
+            mensagens = combate.rodada("Ataque fraco")
+            self.assertEqual(combate.veneno, 3 - turno)
+            self.assertTrue(any(f"Veneno ativo · turno {turno}/3" in msg for msg in mensagens))
+            if turno == 1:
+                self.assertTrue(any("Véu ativo" in msg and "turno 3/3" in msg for msg in mensagens))
+            elif turno == 2:
+                self.assertIn("Efeito do Véu acabou.", mensagens)
         self.assertEqual(alvo.vida, 400 - 3 * (30 + 20))
+        self.assertIn("Efeito do Veneno acabou.", combate.rodada("Ataque fraco"))
+        self.assertNotIn("Efeito do Veneno acabou.", combate.rodada("Ataque fraco"))
 
     def test_portas_convergem_e_barqueiro_valida_ouro(self):
         jogo = self.escapar()

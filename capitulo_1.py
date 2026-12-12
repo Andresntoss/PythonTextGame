@@ -17,10 +17,14 @@ MARCOS = (
 PAGAMENTOS = ((250, 30), (650, 48), (1100, 72))
 PRECO_BARQUEIRO = 20
 DANO_PORTA_VERMELHA = 20
+RESULTADOS_CAPITULO = frozenset({
+    "despachos", "testemunha_cais", "recibo", "chefe_colaborou",
+    "originais", "testemunho_cozinheiro",
+})
 BILHETES_ENTREPOSTO = (
-    'Onde o fogo não arde e a pressa não chega, o caminho exige menos de quem passa.',
-    'Deixe de lado o brilho que alerta e a chama que provoca; siga o tom que acalma o fôlego.',
-    'Entre o que chama pelo perigo e o que pede atenção, a cor mais serena guarda o passo mais leve.',
+    'Corredor azul: passagem para o pátio na maré baixa.',
+    'Porta vermelha interditada. A saída do forno ainda está aberta.',
+    'Não abrir a porta amarela. A fera foi trancada até a troca da guarda.',
 )
 
 
@@ -37,6 +41,7 @@ class CapituloUm:
         self.selo_lido = False
         self.protecao = False
         self.visitados: set[str] = set()
+        self.resultados: set[str] = set()
 
     def opcoes_guilda(self) -> list[tuple]:
         if self.provas:
@@ -92,16 +97,38 @@ class CapituloUm:
             self.jogo.narrar('Você retorna à beira do cais. As lanternas dos barcos balançam na neblina.', 'local')
         self.menu(
             ('Investigar os caixotes', self.caixotes),
+            ('Ouvir o carregador do cais', self.carregador),
             ('Conversar com o barqueiro', self.barqueiro),
             ('Examinar o quadro de marés', self.quadro_mares),
             ('Avançar ao entreposto', self.entreposto),
         )
 
     def quadro_mares(self) -> None:
+        self.visitados.add('mares')
         self.jogo.narrar(
+            'A maré está baixa. O quadro marca o corredor azul como rota para o pátio. '
             'As tábuas listam barcaças vindas de Alto da Salina. Nos últimos meses, '
             'metade das cargas foi marcada como "perdida no rio", mas os carregadores '
             'comentam que os carros de boi saem cheios do entreposto à noite.'
+        )
+        self.cais()
+
+    def carregador(self) -> None:
+        self.visitados.add('carregador')
+        self.jogo.narrar(
+            '«Meu irmão ficou no pátio», diz o carregador. «O capitão trancou '
+            'o portão depois que ele viu os caixotes trocados. A porta vermelha '
+            'foi interditada por causa do forno. Se eu entrar, vou pelo azul.»'
+        )
+        self.menu(('Mostrar o selo falso ao carregador', self.mostrar_selo,
+                   self.selo_lido, 'Examine os caixotes'),
+                  ('Voltar ao cais', self.cais))
+
+    def mostrar_selo(self) -> None:
+        self.visitados.add('ajuda_carregador')
+        self.jogo.narrar(
+            'Ele pesa o selo na mão. «Se é de latão, meu irmão dizia a verdade. '
+            'Vou seguir pelo corredor azul. Se você segurar o capitão, tiro a arca dali.»'
         )
         self.cais()
 
@@ -112,6 +139,7 @@ class CapituloUm:
             'para desviar o sal sem levantar suspeita na alfândega.'
         )
         self.menu(
+            ('Ouvir o carregador do cais', self.carregador),
             ('Conversar com o barqueiro', self.barqueiro),
             ('Avançar ao entreposto', self.entreposto),
             ('Voltar ao cais', self.cais),
@@ -162,7 +190,8 @@ class CapituloUm:
         self.menu(
             *bilhetes,
             ('Abrir a porta vermelha', self.porta_vermelha),
-            ('Abrir a porta azul', self.porta_azul),
+            ('Abrir a porta azul', self.porta_azul, True,
+             'O quadro indica passagem livre' if 'mares' in self.visitados else ''),
             ('Abrir a porta amarela', self.porta_amarela),
         )
 
@@ -192,11 +221,45 @@ class CapituloUm:
     def patio(self) -> None:
         if not self.selo_lido:
             self.jogo.narrar('No pátio há caixotes com selos de latão imitando o brasão da rota.')
-        self.jogo.narrar('O capitão do entreposto arrasta uma arca de despachos para o braseiro.')
-        self.menu(('Enfrentar o chefe do entreposto', self.chefe))
+        self.jogo.narrar(
+            'O capitão arrasta uma arca para o braseiro. Um carregador está '
+            'preso atrás dos caixotes. Quando vê a fumaça, ele bate na madeira.'
+        )
+        self.menu(
+            ('Enfrentar o chefe e cortar o caminho até o fogo', self.chefe),
+            ('Pedir ao carregador que retire a arca', partial(self.chefe, 'ajuda'),
+             'ajuda_carregador' in self.visitados, 'Combine no cais'),
+            ('Soltar o carregador preso antes da luta', partial(self.chefe, 'resgate')),
+        )
 
-    def chefe(self) -> None:
-        self.lutar('Capitão do entreposto', 12, 400, 4, 'Espada simples', 'Peitoral de placa', self.despachos, chefe=True, trilha='battle')
+    def chefe(self, abordagem: str = 'direta') -> None:
+        efeitos = {
+            'ajuda': (
+                {'despachos', 'testemunha_cais'},
+                'O carregador tira a arca pelo corredor azul. O irmão segue com ele.',
+            ),
+            'resgate': (
+                {'testemunha_cais'},
+                'Você solta o homem. O capitão aproveita a abertura para jogar '
+                'parte dos despachos no fogo.',
+            ),
+            'direta': (
+                {'despachos'},
+                'Você se interpõe entre a arca e o fogo. O carregador solta '
+                'a madeira e se esconde atrás das pilhas.',
+            ),
+        }
+        resultados, fala = efeitos[abordagem]
+        self.jogo.narrar(fala)
+        self.lutar(
+            'Capitão do entreposto', 12, 400, 4, 'Espada simples',
+            'Peitoral de placa', partial(self.registrar_despachos, resultados),
+            chefe=True, trilha='battle',
+        )
+
+    def registrar_despachos(self, resultados: set[str]) -> None:
+        self.visitados.update(resultados)
+        self.despachos()
 
     def despachos(self) -> None:
         origem = self.jogo.personagem.origem
@@ -204,10 +267,17 @@ class CapituloUm:
             'rica': 'Você reconhece a letra de alguém da sua própria casa num despacho adulterado.',
             'escravizada': 'A ordem forjada põe o nome de um criado no lugar da assinatura de quem a comprou.',
         }.get(origem, 'Seu nome foi escrito à margem depois. Precisavam de alguém que ninguém defendesse.')
-        self.jogo.narrar(
-            versao + ' Os papéis apontam para o lorde de Alto da Salina: sabotar a rota comercial de Valdorna '
-            'e culpar a família que jurou protegê-la.'
-        )
+        if 'despachos' in self.visitados:
+            self.jogo.narrar(
+                versao + ' Os despachos apontam para Alto da Salina. '
+                'Uma ordem manda deixar as caixas do próximo desvio no depósito de Iara.'
+            )
+        else:
+            self.jogo.narrar(
+                'A arca abre no fogo. Você retira uma folha com o endereço de Iara, '
+                'mas a assinatura se desfaz. O carregador confirma que a ordem veio '
+                'de Alto da Salina. Ele aceita repetir isso diante da Guilda.'
+            )
         self.jogo.menu(('Levar os indícios à Guilda', self.concluir))
 
     # --- MARCO 2: UM CONTATO NA CIDADE ---
@@ -230,30 +300,61 @@ class CapituloUm:
 
     def conversar_iara(self) -> None:
         self.jogo.narrar(
-            '«Eu trabalhava nos registros da rota antes do lorde de Alto da Salina começar a trocar os fiscais», '
-            'diz Iara. «Se você conseguir tirar essa quadrilha daqui, eu marco no mapa o caminho exato '
-            'por onde eles levam as carroças.»'
+            '«Os homens da quadrilha me deixam sair, mas revistam qualquer pessoa '
+            'que se aproxime das caixas. Quando a Guilda vier, o recibo vai apontar '
+            'para eles e para mim. O homem que pagou pelo serviço já terá ido embora.»'
         )
         self.contato()
 
     def deposito(self) -> None:
-        self.informado = True
         self.jogo.narrar(
-            'As caixas roubadas ainda estão no depósito. A quadrilha foi paga para deixar tudo ali '
-            'e assustar quem viesse buscar.'
+            'Uma guarda vigia os caixotes. No piso alto, pela janela, '
+            'você vê o livro de pagamentos sobre a mesa.'
         )
         self.menu(
             ('Mostrar a ordem à chefe dos bandidos', self.negociar),
-            ('Abrir uma saída pelos telhados', self.coordenadas),
+            ('Subir pelo telhado até a sala dos registros', self.telhado),
+            ('Pedir à testemunha do cais que identifique o pagador',
+             self.identificar_pagador, 'testemunha_cais' in self.resultados,
+             'Requer a testemunha do entreposto'),
+            ('Voltar ao pátio de Iara', self.contato),
+        )
+
+    def telhado(self) -> None:
+        self.jogo.narrar(
+            'Pelas telhas soltas você passa acima da guarda. Na sala, '
+            'o mesmo selo de latão aparece no livro de pagamentos. '
+            'O recibo manda entregar a quadrilha à Guilda junto com as caixas.'
+        )
+        self.recolher_recibo()
+
+    def identificar_pagador(self) -> None:
+        self.jogo.narrar(
+            'O carregador reconhece o nome do homem que levou o pagamento. '
+            'Iara encontra a via deixada na portaria e mostra a linha que manda '
+            'incriminar a quadrilha assim que a carga for entregue.'
+        )
+        self.recolher_recibo()
+
+    def recolher_recibo(self) -> None:
+        self.visitados.add('recibo')
+        self.menu(
+            ('Levar o recibo à chefe dos bandidos', self.negociar),
+            ('Retomar o depósito pela força', self.bandidos),
             ('Voltar ao pátio de Iara', self.contato),
         )
 
     def negociar(self) -> None:
-        if self.informado:
-            self.jogo.narrar('A chefe lê o despacho. Recolhe os seus e abandona o depósito.')
+        if 'recibo' in self.visitados or 'despachos' in self.resultados:
+            self.visitados.add('chefe_colaborou')
+            self.jogo.narrar(
+                'A chefe lê a ordem duas vezes. Depois chama os seus e lê em voz alta '
+                'a linha que manda entregá-los. «Deixem as caixas. Eu digo à Guilda '
+                'quem nos pagou. Também sei por onde esse homem leva os papéis.»'
+            )
             self.coordenadas()
             return
-        self.jogo.narrar('«Mostre quem pagou pelo serviço e talvez eu escute», ela diz.')
+        self.jogo.narrar('«Traga a ordem assinada. Meus homens não vão sair só pela sua palavra.»')
         self.menu(
             ('Investigar o depósito', self.deposito),
             ('Enfrentar os bandidos', self.bandidos),
@@ -261,7 +362,18 @@ class CapituloUm:
         )
 
     def bandidos(self) -> None:
-        self.lutar('Chefe dos bandidos', 20, 330, 8, 'Machado', 'Colete de couro', self.coordenadas)
+        self.lutar(
+            'Chefe dos bandidos', 20, 330, 8, 'Machado', 'Colete de couro',
+            self.deposito_retomado,
+        )
+
+    def deposito_retomado(self) -> None:
+        self.visitados.add('recibo')
+        self.jogo.narrar(
+            'Iara reabre o depósito e retira o recibo da sala dos registros. '
+            'A chefe fugiu com os sobreviventes e não estará lá para depor.'
+        )
+        self.coordenadas()
 
     def coordenadas(self) -> None:
         self.jogo.narrar(
@@ -293,11 +405,13 @@ class CapituloUm:
         self.aproximar()
 
     def cozinheiro(self) -> None:
-        self.informado = True
-        self.protecao = True
-        self.jogo.narrar('O cozinheiro quer sair antes da próxima marcha. Ele revela uma abertura atrás dos sacos.')
+        self.jogo.narrar(
+            'O cozinheiro aponta os sacos perto da cerca. «Posso tirar a tranca '
+            'por dentro. Deixe a saída da lenha livre e eu espero por você ali.»'
+        )
         self.menu(
             ('Perguntar sobre o lorde de Alto da Salina', self.lore_cozinheiro),
+            ('Preparar a fuga do cozinheiro', self.preparar_fuga),
             ('Aproximar do acampamento', self.aproximar),
             ('Voltar à orla', self.acampamento),
         )
@@ -306,6 +420,14 @@ class CapituloUm:
         self.jogo.narrar(
             '«O lorde não quer só o sal», ele sussurra. «Ele quer que Valdorna quebre para comprar as dívidas '
             'da cidade. Os papéis originais estão na tenda do comandante.»'
+        )
+        self.cozinheiro()
+
+    def preparar_fuga(self) -> None:
+        self.protecao = True
+        self.jogo.narrar(
+            'Você deixa o portão da lenha encostado. O cozinheiro retira '
+            'a tranca da passagem e combina esperar ali com a via que guardou.'
         )
         self.aproximar()
 
@@ -320,7 +442,7 @@ class CapituloUm:
 
     def guarda_externo(self) -> None:
         self.alerta += 1
-        self.jogo.narrar('Uma sentinela ergue a lanterna e toca o sino.', 'aviso')
+        self.jogo.narrar('Uma sentinela toca o sino. O comandante manda retirar os originais.', 'aviso')
         self.lutar('Sentinela do acampamento', 26, 295, 9, 'Lança', 'Colete de couro', self.patrulhas)
 
     def patrulhas(self) -> None:
@@ -334,6 +456,11 @@ class CapituloUm:
         )
 
     def guarda_interno(self) -> None:
+        if not self.alerta:
+            self.jogo.narrar(
+                'O guarda dá o alarme. Um mensageiro sai da tenda com os originais.',
+                'aviso',
+            )
         self.alerta += 1
         self.lutar('Guarda da tenda', 28, 325, 10, 'Espada simples', 'Gibão acolchoado', self.tenda)
 
@@ -345,28 +472,81 @@ class CapituloUm:
         self.lutar('Comandante da guarda', 30, 465, 12, 'Maça', 'Peitoral de placa', self.recolher_provas, chefe=True)
 
     def recolher_provas(self) -> None:
-        self.provas = True
-        self.jogo.narrar(
-            'Pagamentos, ordens de ataque e duas versões do mesmo despacho. '
-            'Só resta apresentar os documentos à Guilda.',
-            'ganho',
+        if not self.alerta:
+            self.visitados.add('originais')
+            self.jogo.narrar('Os originais ainda estão na mesa do comandante.', 'ganho')
+        else:
+            self.jogo.narrar(
+                'A gaveta dos originais está vazia. Sob a mesa ficou uma via '
+                'que mostra como falsificaram a acusação contra você.'
+            )
+        self.menu_retirada()
+
+    def menu_retirada(self) -> None:
+        conhece_rota = bool(self.resultados & {'recibo', 'chefe_colaborou'})
+        self.menu(
+            ('Interceptar o mensageiro na saída das carroças', self.interceptar,
+             bool(self.alerta) and conhece_rota and 'originais' not in self.visitados,
+             'Requer alerta e a rota dos carregamentos'),
+            ('Escoltar o cozinheiro e recolher a via dele', self.escoltar_cozinheiro,
+             self.protecao and 'testemunho_cozinheiro' not in self.visitados,
+             'Requer combinar a fuga'),
+            ('Voltar à Guilda com as provas', self.entregar_provas),
         )
-        self.jogo.menu(('Voltar à Guilda com as provas', self.sair))
+
+    def interceptar(self) -> None:
+        self.visitados.add('originais')
+        self.jogo.narrar(
+            'Você corta caminho pela saída indicada nos registros. O mensageiro '
+            'larga a pasta para passar por baixo da carroça. Dentro estão '
+            'as ordens originais, com o selo do lorde.'
+        )
+        self.menu_retirada()
+
+    def escoltar_cozinheiro(self) -> None:
+        self.visitados.add('testemunho_cozinheiro')
+        self.jogo.narrar(
+            'O cozinheiro espera no portão da lenha com a via dentro do avental. '
+            'Você o leva pela abertura combinada. «Quando chegar a hora, eu conto '
+            'quem assinou e quem estava na sala.»'
+        )
+        self.menu_retirada()
+
+    def entregar_provas(self) -> None:
+        self.resultados.update(self.visitados & {'originais', 'testemunho_cozinheiro'})
+        self.provas = True
+        self.sair()
 
     def apresentar(self) -> None:
         if not self.provas or self.concluidos != 2 or self.ativo:
             return
         self.provas = False
-        self.jogo.narrar(
-            'A intendente coteja os lacres. Seu nome é riscado da acusação, '
-            'e os despachos seguem para as cidades da rota.',
-            'ganho',
-        )
+        if 'originais' in self.resultados and self.resultados & {
+            'testemunho_cozinheiro', 'chefe_colaborou'
+        }:
+            desfecho = (
+                'O depoimento confirma de onde vieram as ordens originais. '
+                'Seu nome é retirado da acusação. A Guilda suspende os acordos '
+                'do lorde na rota e envia os documentos a Alto da Salina.'
+            )
+        else:
+            desfecho = (
+                'A intendente coteja os despachos e risca seu nome da acusação. '
+                'A Guilda reforça a escolta da rota. Em Alto da Salina, o lorde '
+                'atribui as ordens ao comandante e ainda evita responder por elas.'
+            )
+        origem = self.jogo.personagem.origem
+        if origem == 'rica' and 'despachos' in self.resultados:
+            desfecho += ' A intendente guarda a carta assinada por alguém da sua casa.'
+        elif origem == 'escravizada':
+            desfecho += ' O nome do criado também é retirado da ordem forjada.'
+        self.jogo.narrar(desfecho, 'ganho')
         self.concluir()
 
     def prova(self, texto: str, atributo: str, minimo: int, sucesso: Callable[[], None], falha: Callable[[], None]) -> tuple:
         valor = self.jogo.personagem.atributos[atributo]
-        alvo = alvo_prova(valor, minimo, 11 if self.informado else 14)
+        base = 11 if self.informado else 14
+        alvo = alvo_prova(valor, minimo, base)
         detalhe = f'{chance_prova(alvo)}% · falha: combate' if alvo else f'Requer {atributo} {minimo}'
         if alvo is None:
             return (texto, sucesso, False, detalhe)
@@ -393,6 +573,8 @@ class CapituloUm:
     def concluir(self) -> None:
         if self.concluidos >= len(MARCOS):
             return
+        if self.ativo and self.concluidos < 2:
+            self.resultados.update(self.visitados & RESULTADOS_CAPITULO)
         (xp, ouro) = PAGAMENTOS[self.concluidos]
         self.jogo.ganhar_xp(xp)
         self.jogo.personagem.ouro += ouro
