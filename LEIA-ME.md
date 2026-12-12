@@ -13,11 +13,11 @@ acompanham o código. O Esconderijo permite escolher a trilha que toca enquanto 
 Duas faixas são desbloqueadas na entrega dos contratos. Use os botões
 separados para silenciar música ou áudio de ambiente e efeitos.
 
-## Mercado Negro
+## Caravana Mercante
 
-Na semana 4, procure o Mercado Negro no menu de Valdorna. São cinco ofertas
+Na semana 4, procure a Caravana Mercante no menu de Valdorna. São cinco ofertas
 mensais, com uma unidade por vaga e estoque persistente no save. Cada vaga
-tem 80% de chance de oferecer mercadoria comum ou incomum com desconto,
+tem 80% de chance de oferecer mercadoria incomum com desconto,
 10% de oferecer material raro e 10% de oferecer equipamento modificado.
 As duas últimas categorias custam três vezes o valor base.
 

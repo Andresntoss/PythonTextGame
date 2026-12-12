@@ -147,15 +147,15 @@ class TesteJogo(unittest.TestCase):
         jogo = self.escapar()
         cidade = jogo.mundo.cidade
         cidade.abrir()
-        self.assertFalse(any(o.texto == "Mercado Negro" for o in jogo.opcoes))
+        self.assertFalse(any(o.texto == "Caravana Mercante" for o in jogo.opcoes))
         jogo.mundo.calendario.semanas = 3
         cidade.abrir()
-        self.escolher(jogo, "Mercado Negro")
+        self.escolher(jogo, "Caravana Mercante")
         estoque = cidade.estoque_negro
         ofertas = estoque.ofertas.copy()
         self.assertEqual(len(ofertas), 5)
         cidade.abrir()
-        self.escolher(jogo, "Mercado Negro")
+        self.escolher(jogo, "Caravana Mercante")
         self.assertEqual(estoque.ofertas, ofertas)
 
         p = jogo.personagem
@@ -171,7 +171,7 @@ class TesteJogo(unittest.TestCase):
             saves = Salvamento(Path(pasta))
             saves.salvar(1, jogo)
             novo = saves.carregar(1)
-            self.escolher(novo, "Mercado Negro")
+            self.escolher(novo, "Caravana Mercante")
             self.assertEqual(novo.mundo.cidade.estoque_negro.ofertas, [None, *ofertas[1:]])
             novo.mundo.calendario.semanas = 4
             self.assertFalse(novo.mundo.cidade.mercado_negro_disponivel())
@@ -180,6 +180,26 @@ class TesteJogo(unittest.TestCase):
             estoque_novo = novo.mundo.cidade.estoque_negro
             self.assertEqual(estoque_novo.ciclo, 1)
             self.assertTrue(all(estoque_novo.ofertas))
+
+    def test_caravana_remove_comuns_de_estoques_ja_salvos(self):
+        from itens import dados_item
+        from mercado_negro import EstoqueMercadoNegro
+
+        estoque = EstoqueMercadoNegro()
+        dados = {
+            "semente": 123, "ciclo": 0,
+            "ofertas": ["Erva simples", None, "Seda lunar", "Minério", "Bandagem"],
+        }
+        estoque.restaurar(dados, 0)
+        ofertas = estoque.ofertas.copy()
+        self.assertEqual(ofertas[1:4], [None, "Seda lunar", "Minério"])
+        for vaga in (0, 4):
+            self.assertEqual(dados_item(ofertas[vaga]).raridade, "Incomum")
+        estoque.restaurar(dados, 0)
+        self.assertEqual(estoque.ofertas, ofertas)
+        for ciclo in range(1, 10):
+            estoque.preparar(ciclo)
+            self.assertTrue(all(dados_item(nome).raridade != "Comum" for nome in estoque.ofertas))
 
     def test_modificadores_refino_tetos_e_arma_guardada(self):
         from balanceamento import chance_critico, chance_esquiva

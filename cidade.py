@@ -50,7 +50,7 @@ class Cidade:
             ("Banco", self.banco), ("Taverna da Guilda", self.taverna),
         ]
         if self.mercado_negro_disponivel():
-            opcoes.append(("Mercado Negro", self.mercado_negro))
+            opcoes.append(("Caravana Mercante", self.mercado_negro))
         self.jogo.menu(*opcoes)
 
     def mercado_negro_disponivel(self) -> bool:
@@ -60,7 +60,21 @@ class Cidade:
         if not self.mercado_negro_disponivel():
             self.abrir()
             return
+        self.jogo.narrar("Caravana Mercante", "local")
+        self.jogo.narrar(
+            "Carroças dos reinos vizinhos ocupam a praça de Valdorna. "
+            "Sob os toldos, os mercadores abrem os caixotes que trouxeram "
+            "das minas e oficinas do outro lado da fronteira."
+        )
+        self.jogo.narrar(
+            "«Chegue mais. Guardei o melhor da viagem para Valdorna. "
+            "Se algo lhe servir na próxima expedição, leve hoje. "
+            "Quando o mês virar, seguimos viagem.»"
+        )
         self.estoque_negro.preparar(self.jogo.mundo.calendario.ciclo)
+        self.menu_caravana()
+
+    def menu_caravana(self) -> None:
         opcoes = []
         for vaga, nome in enumerate(self.estoque_negro.ofertas):
             if nome is None:
@@ -93,7 +107,7 @@ class Cidade:
         self.p.mochila[nome] += 1
         estoque.ofertas[vaga] = None
         self.jogo.narrar(f"Você compra {nome} por {preco} ouro.")
-        self.mercado_negro()
+        self.menu_caravana()
 
     def mercado(self) -> None:
         self.jogo.apresentar_local("Mercado")

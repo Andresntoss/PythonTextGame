@@ -1,4 +1,4 @@
-"""Ofertas mensais do Mercado Negro e estado persistido do estoque."""
+"""Ofertas mensais da Caravana Mercante e estado persistido do estoque."""
 
 from random import Random
 from secrets import randbits
@@ -12,10 +12,14 @@ CHANCE_OFERTA_EQUIPAMENTO = 10
 MULTIPLICADOR_PRECO = 3
 PERCENTUAL_PRECO_COMUM = 80
 EQUIPAMENTOS = tuple(base for bases in BASES_MODIFICAVEIS.values() for base in bases)
-MERCADORIAS_COMUNS = tuple(
+MERCADORIAS_LEGADAS = tuple(
     nome for nome, item in ITENS.items()
     if item.categoria in ("vendável", "consumível") and item.raridade != "Raro"
     and item.preco * PERCENTUAL_PRECO_COMUM // 100 > max(1, item.preco // 2)
+)
+
+MERCADORIAS_INCOMUNS = tuple(
+    nome for nome in MERCADORIAS_LEGADAS if ITENS[nome].raridade == "Incomum"
 )
 
 
@@ -32,7 +36,7 @@ def sortear_oferta(sorteio: Random) -> str:
         return sorteio.choice(MATERIAIS_RAROS)
     if dado < CHANCE_OFERTA_RARA + CHANCE_OFERTA_EQUIPAMENTO:
         return gerar_modificado(sorteio.choice(EQUIPAMENTOS), sorteio)
-    return sorteio.choice(MERCADORIAS_COMUNS)
+    return sorteio.choice(MERCADORIAS_INCOMUNS)
 
 
 class EstoqueMercadoNegro:
@@ -57,7 +61,7 @@ class EstoqueMercadoNegro:
 
     def restaurar(self, dados: dict, ciclo_atual: int) -> None:
         if not isinstance(dados, dict):
-            raise ValueError("Estoque do Mercado Negro inválido.")
+            raise ValueError("Estoque da Caravana Mercante inválido.")
         semente = dados.get("semente")
         ciclo = dados.get("ciclo")
         ofertas = dados.get("ofertas")
@@ -67,17 +71,25 @@ class EstoqueMercadoNegro:
             or not isinstance(ofertas, list)
             or len(ofertas) != (0 if ciclo == -1 else VAGAS_MERCADO_NEGRO)
         ):
-            raise ValueError("Estoque do Mercado Negro inválido.")
+            raise ValueError("Estoque da Caravana Mercante inválido.")
         try:
             for nome in ofertas:
-                if nome is None or nome in MERCADORIAS_COMUNS or nome in MATERIAIS_RAROS:
+                if nome is None or nome in MERCADORIAS_LEGADAS or nome in MATERIAIS_RAROS:
                     continue
                 if not isinstance(nome, str):
-                    raise ValueError("Oferta inválida no Mercado Negro.")
+                    raise ValueError("Oferta inválida na Caravana Mercante.")
                 identidade, refino = separar_refino(nome)
                 base, bonus = separar_modificadores(identidade)
                 if refino or base not in EQUIPAMENTOS or not bonus:
-                    raise ValueError("Oferta inválida no Mercado Negro.")
+                    raise ValueError("Oferta inválida na Caravana Mercante.")
         except KeyError as erro:
-            raise ValueError("Oferta desconhecida no Mercado Negro.") from erro
-        self.semente, self.ciclo, self.ofertas = semente, ciclo, ofertas.copy()
+            raise ValueError("Oferta desconhecida na Caravana Mercante.") from erro
+        # Troca apenas os itens comuns que ainda estavam à venda na V5.
+        sorteio = Random(f"{semente}:{ciclo}:caravana")
+        self.semente, self.ciclo = semente, ciclo
+        self.ofertas = [
+            sorteio.choice(MERCADORIAS_INCOMUNS)
+            if nome in MERCADORIAS_LEGADAS and nome not in MERCADORIAS_INCOMUNS
+            else nome
+            for nome in ofertas
+        ]
