@@ -29,20 +29,23 @@ LOCAIS = {
         "Em tempos de cheia e mudança de leito, os salgueiros avançaram sobre a antiga "
         "trilha de lenhadores e coletores. As raízes retorcidas formam degraus traiçoeiros "
         "e os ramos pendentes arranham quem passa sem cautela, enquanto a água do rio, "
-        "mais larga e barulhenta a cada curva, engole o som das botas e dos galhos partidos.",
+        "mais larga e barulhenta a cada curva, engole o som das botas e dos galhos partidos."
+        "\n\nLugar Perfeito para conseguir Pelagens e forragear Ervas Simples.",
     ),
     "Montanha": (
         "Passo do Vento Branco",
         "Muito antes das rotas atuais, caravanas e mensageiros fincaram estacas vermelhas "
         "onde o declive começava a exigir fôlego e orientação. O pigmento desbotou, mas as "
         "estacas ainda marcam o rumo da subida. Acima delas, o vento varre as encostas "
-        "e apaga qualquer pegada fresca na neve em poucos minutos.",
+        "e apaga qualquer pegada fresca na neve em poucos minutos."
+        "\n\nLugar Perfeito para conseguir Minérios e Forragear Pedras Lisas.",
     ),
     "Caverna": (
         "Galeria dos Trilhos Mortos",
         "A entrada ainda conserva os sulcos cavados por anos de vagonetas carregadas de "
         "minério. Quando o veio secou, os turnos acabaram e os dormentes apodreceram. "
-        "Hoje, o gotejar lento da rocha marca o tempo sobre os trilhos enferrujados.",
+        "Hoje, o gotejar lento da rocha marca o tempo sobre os trilhos enferrujados."
+        "\n\nLugar Perfeito para conseguir Cristais Brutos e Forragear Cogumelos Raros.",
     ),
     "Santuário": (
         "Santuário da Vigília",
