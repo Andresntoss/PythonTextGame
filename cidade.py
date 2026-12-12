@@ -12,6 +12,7 @@ from estalo import Estalo
 from falas_bardo import FALAS_BARDO
 from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from itens import ITENS, dados_item
+from mercado_negro import EstoqueMercadoNegro, preco_mercado_negro
 from refino import (
     FRAGMENTO_REFINO, chance_com_fragmento, custo_refino, oferta, sortear_pedido, tentar,
 )
@@ -33,6 +34,7 @@ class Cidade:
         self.ciclo_quadro = -1
         self.quadro: list[str] = []
         self.ultima_semana_bardo = -1
+        self.estoque_negro = EstoqueMercadoNegro()
         self.entregues: set[str] = set()
         self.pedido_refino: Counter[str] = Counter()
 
@@ -43,8 +45,55 @@ class Cidade:
     def abrir(self) -> None:
         self.jogo.local = "Cidade"
         self.jogo.apresentar_local("Cidade")
-        self.jogo.menu(("Mercado", self.mercado), ("Armeiro", self.armeiro),
-                       ("Banco", self.banco), ("Taverna da Guilda", self.taverna))
+        opcoes = [
+            ("Mercado", self.mercado), ("Armeiro", self.armeiro),
+            ("Banco", self.banco), ("Taverna da Guilda", self.taverna),
+        ]
+        if self.mercado_negro_disponivel():
+            opcoes.append(("Mercado Negro", self.mercado_negro))
+        self.jogo.menu(*opcoes)
+
+    def mercado_negro_disponivel(self) -> bool:
+        return self.jogo.mundo.calendario.ultima_semana
+
+    def mercado_negro(self) -> None:
+        if not self.mercado_negro_disponivel():
+            self.abrir()
+            return
+        self.estoque_negro.preparar(self.jogo.mundo.calendario.ciclo)
+        opcoes = []
+        for vaga, nome in enumerate(self.estoque_negro.ofertas):
+            if nome is None:
+                continue
+            preco = preco_mercado_negro(nome)
+            raro = dados_item(nome).raridade
+            opcoes.append((
+                f"Comprar {nome} · {preco} ouro", partial(self.comprar_mercado_negro, vaga),
+                self.p.ouro >= preco and self.p.pode_carregar(nome), raro, raro,
+            ))
+        if not opcoes:
+            self.jogo.narrar("O vendedor já negociou toda a mercadoria deste mês.")
+        self.jogo.menu(*opcoes, ("Voltar à Cidade", self.abrir))
+
+    def comprar_mercado_negro(self, vaga: int) -> None:
+        estoque = self.estoque_negro
+        if (
+            not self.mercado_negro_disponivel()
+            or estoque.ciclo != self.jogo.mundo.calendario.ciclo
+            or not 0 <= vaga < len(estoque.ofertas)
+        ):
+            return
+        nome = estoque.ofertas[vaga]
+        if nome is None:
+            return
+        preco = preco_mercado_negro(nome)
+        if self.p.ouro < preco or not self.p.pode_carregar(nome):
+            return
+        self.p.ouro -= preco
+        self.p.mochila[nome] += 1
+        estoque.ofertas[vaga] = None
+        self.jogo.narrar(f"Você compra {nome} por {preco} ouro.")
+        self.mercado_negro()
 
     def mercado(self) -> None:
         self.jogo.apresentar_local("Mercado")

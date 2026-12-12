@@ -1,4 +1,4 @@
-# RPG de texto — Versão 4.1
+# RPG de texto — Versão 5
 
 Extraia o ZIP em uma pasta nova e abra-a no VS Code. No Windows, use Python
 3.10 ou superior com Tkinter. No terminal:
@@ -13,9 +13,22 @@ acompanham o código. O Esconderijo permite escolher a trilha que toca enquanto 
 Duas faixas são desbloqueadas na entrega dos contratos. Use os botões
 separados para silenciar música ou áudio de ambiente e efeitos.
 
+## Mercado Negro
+
+Na semana 4, procure o Mercado Negro no menu de Valdorna. São cinco ofertas
+mensais, com uma unidade por vaga e estoque persistente no save. Cada vaga
+tem 80% de chance de oferecer mercadoria comum ou incomum com desconto,
+10% de oferecer material raro e 10% de oferecer equipamento modificado.
+As duas últimas categorias custam três vezes o valor base.
+
+Armas podem receber crítico, dano físico ou XP de combate em expedições.
+Armaduras podem receber esquiva, Vida, Mana ou Estamina máximas.
+As peças têm um modificador, com intensidade fraca, média ou forte.
+Equipar uma armadura aumenta o limite do recurso sem recuperar o valor atual.
+
 ## Campanha e saves
 
-Os dois slots continuam manuais. O diretório de saves é
+Os quatro slots continuam manuais. O diretório de saves é
 `%USERPROFILE%\.rpg-de-texto` no Windows e `~/.rpg-de-texto` em outros
 sistemas. Um slot da v2 pode ser carregado nesta versão. Ao salvá-lo aqui,
 o slot passa ao formato novo. Se você usa as duas versões, copie o save

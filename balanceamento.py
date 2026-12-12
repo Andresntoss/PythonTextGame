@@ -107,13 +107,13 @@ def estamina_maxima(destreza: int) -> int:
     return ESTAMINA_MAXIMA + 3 * destreza // 2
 
 
-def chance_critico(sorte: int) -> int:
+def chance_critico(sorte: int, bonus_pp: int = 0) -> int:
     """Retorna a chance em décimos de ponto percentual."""
-    return min(250, sorte * 11)
+    return min(250, sorte * 11 + 10 * bonus_pp)
 
 
-def chance_esquiva(agilidade: int) -> int:
-    return min(300, agilidade * 9)
+def chance_esquiva(agilidade: int, bonus_pp: int = 0) -> int:
+    return min(300, agilidade * 9 + 10 * bonus_pp)
 
 
 def chance_duplicar(sorte: int) -> int:

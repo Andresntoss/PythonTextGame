@@ -141,6 +141,132 @@ class TesteJogo(unittest.TestCase):
         self.escolher(jogo, "FOR")
         self.assertEqual(jogo.personagem.atributos["FOR"], forca + 1)
 
+    def test_mercado_negro_ultima_semana_estoque_e_compra_salva(self):
+        from mercado_negro import preco_mercado_negro
+
+        jogo = self.escapar()
+        cidade = jogo.mundo.cidade
+        cidade.abrir()
+        self.assertFalse(any(o.texto == "Mercado Negro" for o in jogo.opcoes))
+        jogo.mundo.calendario.semanas = 3
+        cidade.abrir()
+        self.escolher(jogo, "Mercado Negro")
+        estoque = cidade.estoque_negro
+        ofertas = estoque.ofertas.copy()
+        self.assertEqual(len(ofertas), 5)
+        cidade.abrir()
+        self.escolher(jogo, "Mercado Negro")
+        self.assertEqual(estoque.ofertas, ofertas)
+
+        p = jogo.personagem
+        p.mochila.clear()
+        p.ouro = 1000
+        nome = ofertas[0]
+        preco = preco_mercado_negro(nome)
+        cidade.comprar_mercado_negro(0)
+        cidade.comprar_mercado_negro(0)
+        self.assertEqual((p.ouro, p.mochila[nome]), (1000 - preco, 1))
+        self.assertIsNone(estoque.ofertas[0])
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            self.escolher(novo, "Mercado Negro")
+            self.assertEqual(novo.mundo.cidade.estoque_negro.ofertas, [None, *ofertas[1:]])
+            novo.mundo.calendario.semanas = 4
+            self.assertFalse(novo.mundo.cidade.mercado_negro_disponivel())
+            novo.mundo.calendario.semanas = 7
+            novo.mundo.cidade.mercado_negro()
+            estoque_novo = novo.mundo.cidade.estoque_negro
+            self.assertEqual(estoque_novo.ciclo, 1)
+            self.assertTrue(all(estoque_novo.ofertas))
+
+    def test_modificadores_refino_tetos_e_arma_guardada(self):
+        from balanceamento import chance_critico, chance_esquiva
+        from itens import bonus_equipamento, separar_refino
+        from mercado_negro import preco_mercado_negro
+        from refino import tentar
+
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.mochila.clear()
+        arma = "Lança | Crítico +4 p.p."
+        vida = "Colete de couro | Vida máxima +40 PV"
+        mana = "Gibão acolchoado | Mana máxima +5"
+        p.mochila.update({arma: 1, vida: 1, mana: 1})
+        atual, teto = p.vida, p.vida_maxima
+        self.assertTrue(p.equipar(vida))
+        self.assertEqual((p.vida, p.vida_maxima), (atual, teto + 40))
+        p.vida = p.vida_maxima
+        mana_atual, mana_base = p.mana, p.mana_maxima
+        self.assertTrue(p.equipar(mana))
+        self.assertEqual((p.vida, p.vida_maxima), (teto, teto))
+        self.assertEqual((p.mana, p.mana_maxima), (mana_atual, mana_base + 5))
+        self.assertTrue(p.equipar(arma))
+        self.assertEqual(preco_mercado_negro(vida), 60)
+        self.assertEqual(preco_mercado_negro("Seda lunar"), 42)
+        self.assertEqual(chance_critico(100, 6), 250)
+        self.assertEqual(chance_esquiva(100, 6), 300)
+
+        p.mochila.clear()
+        p.mochila["Fibra"] = 1
+        self.assertTrue(tentar(p, Counter({"Fibra": 1}), jogo.sorteio))
+        refinada = f"{arma} +1"
+        self.assertEqual(separar_refino(p.arma), (arma, 1))
+        self.assertEqual(bonus_equipamento(p.arma, "Crítico"), 4)
+        p.mochila["Maça"] = 1
+        self.assertTrue(p.equipar("Maça"))
+        jogo.mundo.capacidade_bau = 2
+        jogo.mundo.transferir_bau(refinada, True)
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            self.assertIn(refinada, novo.mundo.bau)
+            self.assertEqual(novo.personagem.mana_maxima, mana_base + 5)
+
+    def test_xp_da_arma_e_fixado_no_inicio_do_combate(self):
+        from balanceamento import xp_encontro
+        from conteudo import Evento
+
+        jogo = self.escapar()
+        personagem = jogo.personagem
+        jogo.mundo.viajar("Floresta")
+        self.escolher(jogo, "Lv 1–10")
+        self.escolher(jogo, "Entrar")
+        expedicao = jogo.mundo.expedicao
+        evento = Evento("Encontro de teste.", (), inimigo="Lobo acuado")
+        expedicao.eventos = (evento, *expedicao.eventos[1:])
+        personagem.arma = "Lança | XP de combate +10%"
+        expedicao.combater()
+        nivel = jogo.combate.inimigo.nivel
+        xp = xp_encontro(nivel, personagem.nivel, "comum")
+        personagem.arma = "Lança"
+        jogo.combate.inimigo.vida = 1
+        self.escolher(jogo, "Ataque fraco")
+        self.assertEqual(expedicao.xp, xp * 110 // 100)
+        self.assertEqual(personagem.xp, 0)
+
+    def test_recompensa_modificada_fica_guardada_na_guilda(self):
+        from missoes_especiais import CATACUMBAS_DO_ECO
+        from modificadores import separar_modificadores
+
+        jogo = self.escapar()
+        jogo.personagem.maior_nivel = 9
+        jogo.personagem.mochila.clear()
+        jogo.personagem.mochila["Fibra"] = 20
+        especiais = jogo.mundo.especiais
+        especiais.iniciar(CATACUMBAS_DO_ECO)
+        especiais.entrar("ideal")
+        self.escolher(jogo, "Concluir missão")
+        peca = next(nome for nome in especiais.pendentes if nome.startswith("Lança | "))
+        self.assertEqual(len(separar_modificadores(peca)[1]), 1)
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            self.assertEqual(novo.mundo.especiais.pendentes[peca], 1)
+
     def test_bau_compra_melhorias_limites_e_save(self):
         jogo = self.escapar()
         mundo = jogo.mundo

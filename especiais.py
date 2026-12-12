@@ -10,6 +10,7 @@ from inimigos import adversario_regional
 from itens import ITENS
 from missoes_especiais import MISSOES_ESPECIAIS
 from missoes_especiais import parte_anterior
+from modificadores import BASES_MODIFICAVEIS, gerar_modificado
 from rolagens import Prova
 
 if TYPE_CHECKING:
@@ -31,7 +32,11 @@ def validar_missao(missao: dict) -> None:
                 or puzzle["destino"] not in cenas or puzzle["dano"] <= 0
             ):
                 raise ValueError(f'Cena "{nome}": puzzle inválido.')
-        for item, quantidade in cena.get("recompensa", {}).get("itens", {}).items():
+        recompensa = cena.get("recompensa", {})
+        base = recompensa.get("equipamento_modificado")
+        if base is not None and not any(base in bases for bases in BASES_MODIFICAVEIS.values()):
+            raise ValueError(f'Cena "{nome}": base de recompensa inválida.')
+        for item, quantidade in recompensa.get("itens", {}).items():
             if item not in ITENS or type(quantidade) is not int or quantidade <= 0:
                 raise ValueError(f'Cena "{nome}": recompensa inválida.')
         for texto, destino, *extras in cena.get("escolhas", ()):
@@ -227,8 +232,12 @@ class Especiais:
         self.jogo.ganhar_xp(xp)
         ganhos = f"+{ouro} ouro · +{xp} XP" if ouro else f"+{xp} XP"
         self.jogo.narrar(f"Missão concluída. {ganhos}.", "ganho")
-        self.pendentes.update(recompensa.get("itens", {}))
-        for item in recompensa.get("itens", {}):
+        itens = Counter(recompensa.get("itens", {}))
+        base = recompensa.get("equipamento_modificado")
+        if base:
+            itens[gerar_modificado(base, self.jogo.sorteio)] += 1
+        self.pendentes.update(itens)
+        for item in itens:
             self.entregar(item)
             if self.pendentes[item]:
                 self.jogo.narrar(f"A Guilda guarda {item} ×{self.pendentes[item]} para você.", "aviso")

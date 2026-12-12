@@ -15,6 +15,10 @@ class Calendario:
         return self.semanas // DESCANSOS_MENSAIS
 
     @property
+    def ultima_semana(self) -> bool:
+        return self.semanas % DESCANSOS_MENSAIS == DESCANSOS_MENSAIS - 1
+
+    @property
     def data(self) -> str:
         return (
             f"Semana {self.semanas % DESCANSOS_MENSAIS + 1} · "

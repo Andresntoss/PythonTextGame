@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from balanceamento import ESCALA_VIDA, FURIA_MAXIMA, chance_critico, chance_duplicar, chance_esquiva
 from guilda import regiao_contrato
-from itens import dados_item
+from itens import bonus_equipamento, dados_item
 
 ATRIBUTOS = {
     "FOR": ("Força", "Aumenta o dano físico e ajuda nos testes de força."),
@@ -145,13 +145,15 @@ class Caracteristicas:
     def impacto(self, codigo: str) -> str:
         p = self.jogo.personagem
         valor = p.atributos[codigo]
+        esquiva = chance_esquiva(valor, bonus_equipamento(p.armadura, "Esquiva"))
+        critico = chance_critico(valor, bonus_equipamento(p.arma, "Crítico"))
         return {
             "FOR": f"+{ESCALA_VIDA * (valor // 2)} no dano físico base",
-            "AGI": f"{percentual(chance_esquiva(valor))} de esquiva",
+            "AGI": f"{percentual(esquiva)} de esquiva",
             "VIT": f"{p.vida_maxima} PV máximos",
             "INT": f"{p.mana_maxima} Mana máxima",
             "DES": f"{p.estamina_maxima} estamina máxima",
-            "SOR": f"{percentual(chance_critico(valor))} crítico · {percentual(chance_duplicar(valor))} duplicação",
+            "SOR": f"{percentual(critico)} crítico · {percentual(chance_duplicar(valor))} duplicação",
         }[codigo]
 
     def atualizar(self) -> None:

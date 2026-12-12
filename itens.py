@@ -1,9 +1,10 @@
 """Catálogo de itens e regras de ocupação da mochila."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from balanceamento import CHANCES_REFINO, PRECO_POCAO_CURA, PRECO_POCAO_MANA
+from modificadores import separar_modificadores
 
 
 @dataclass(frozen=True)
@@ -53,19 +54,34 @@ ITENS = {
 }
 
 def separar_refino(nome: str) -> tuple[str, int]:
-    """Localiza o modelo da arma e o nível da peça individual."""
-    if nome in ITENS:
-        return nome, 0
-    base, separador, sufixo = nome.rpartition(" +")
-    if separador and base in ITENS and ITENS[base].categoria == "arma":
-        for nivel in range(1, len(CHANCES_REFINO) + 1):
-            if sufixo == str(nivel) and base != "Tocha":
-                return base, nivel
+    """Separa o nível de refino da identidade completa da arma."""
+    try:
+        base, _ = separar_modificadores(nome)
+        if base in ITENS:
+            return nome, 0
+    except KeyError:
+        pass
+    identidade, separador, sufixo = nome.rpartition(" +")
+    if separador and sufixo in {str(n) for n in range(1, len(CHANCES_REFINO) + 1)}:
+        base, _ = separar_modificadores(identidade)
+        if base != "Tocha" and base in ITENS and ITENS[base].categoria == "arma":
+            return identidade, int(sufixo)
     raise KeyError(nome)
 
 
 def dados_item(nome: str) -> Item:
-    return ITENS[separar_refino(nome)[0]]
+    identidade, _ = separar_refino(nome)
+    base, bonus = separar_modificadores(identidade)
+    item = ITENS[base]
+    return replace(item, raridade="Raro", compravel=False) if bonus else item
+
+
+def bonus_equipamento(peca: str | None, efeito: str) -> int:
+    if not peca:
+        return 0
+    identidade, _ = separar_refino(peca)
+    _, bonus = separar_modificadores(identidade)
+    return sum(valor for nome, valor in bonus if nome == efeito)
 
 
 TABELAS_FORRAGEIO = {

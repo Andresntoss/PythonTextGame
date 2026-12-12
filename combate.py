@@ -10,7 +10,7 @@ from balanceamento import (
     chance_critico, chance_esquiva,
     RECUPERACAO_ESTAMINA, VANTAGENS,
 )
-from itens import dados_item, separar_refino
+from itens import bonus_equipamento, dados_item, separar_refino
 from magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
 from inimigos import descrever_intencao
 from personagem import Combatente, Personagem
@@ -31,7 +31,9 @@ def calcular_dano(
     vantagem = VANTAGENS.get(tipo, {}).get(armadura, 100)
     bonus = arma.bonus if arma and arma.golpe == acao else 0
     defesa = 100 - DEFESA_PERCENTUAL if defendendo else 100
-    return max(1, (dano * (100 + bonus) * vantagem * defesa + 500000) // 1000000)
+    modificador = bonus_equipamento(atacante.arma, "Dano físico") if arma else 0
+    dano = dano * (100 + bonus) * (100 + modificador) * vantagem * defesa
+    return max(1, (dano + 50_000_000) // 100_000_000)
 
 
 class Combate:
@@ -221,7 +223,7 @@ class Combate:
             yield f"{ator.nome} perde o equilíbrio e cai.", False
         # A esquiva ocorre antes dos efeitos de acerto.
         if alvo is self.jogador and self.sorteio.randrange(1000) < chance_esquiva(
-            alvo.atributos["AGI"]
+            alvo.atributos["AGI"], bonus_equipamento(alvo.armadura, "Esquiva")
         ):
             self.efeitos.append("esquiva")
             yield f"{alvo.nome} esquiva do golpe.", True
@@ -229,7 +231,9 @@ class Combate:
         dano = calcular_dano(ator, alvo, acao, resposta == "Defender")
         critico = dado == 20 or (
             2 <= dado <= 19 and ator is self.jogador
-            and self.sorteio.randrange(1000) < chance_critico(ator.atributos["SOR"])
+            and self.sorteio.randrange(1000) < chance_critico(
+                ator.atributos["SOR"], bonus_equipamento(ator.arma, "Crítico")
+            )
         )
         if critico:
             fator = DANO_CRITICO_PERCENTUAL

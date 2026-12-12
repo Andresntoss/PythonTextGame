@@ -32,8 +32,12 @@ def cena(texto: str, *escolhas: tuple, ato: str = "", puzzle: dict | None = None
     return dados
 
 
-def final(rotulo: str, texto: str, xp: int, **itens: int) -> dict:
-    return {"texto": f"{rotulo}\n\n{texto}", "recompensa": {"xp": xp, "itens": itens}}
+def final(rotulo: str, texto: str, xp: int, *,
+          equipamento_modificado: str | None = None, **itens: int) -> dict:
+    recompensa = {"xp": xp, "itens": itens}
+    if equipamento_modificado is not None:
+        recompensa["equipamento_modificado"] = equipamento_modificado
+    return {"texto": f"{rotulo}\n\n{texto}", "recompensa": recompensa}
 
 
 def missao(
@@ -1024,8 +1028,10 @@ CATACUMBAS_DO_ECO = missao(
             "e os canais confirmam a ordem assinada pelo prior. A produção "
             "é suspensa, e as famílias recebem abrigo enquanto as casas "
             "são vistoriadas. Quando o fluxo volta ao repouso, a equipe "
-            "retira do selo um Fragmento arcano e o entrega a você.",
+            "retira do selo um Fragmento arcano e o entrega a você. "
+            "A Guilda também libera uma das lanças apreendidas na forja.",
             175,
+            equipamento_modificado="Lança",
             **{
                 "Bandagem": 1,
                 "Fragmento arcano": 1,

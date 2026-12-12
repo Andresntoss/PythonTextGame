@@ -4,6 +4,7 @@ import json
 import os
 from collections import Counter
 from dataclasses import fields
+from hashlib import blake2b
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -14,7 +15,7 @@ from calendario import Calendario
 from capitulo_1 import RESULTADOS_CAPITULO
 from estalo import VITORIAS_ANTES_TRAPACA
 from guilda import CATALOGO, LIMITE_QUADRO
-from itens import ITENS, dados_item, espacos_ocupados
+from itens import dados_item, espacos_ocupados
 from jogo import Jogo
 from missoes_especiais import IDS_ANTIGOS
 from personagem import Personagem, validar_nome
@@ -115,6 +116,7 @@ class Salvamento:
             "entregues": sorted(cidade.entregues),
             "ultima_semana_bardo": cidade.ultima_semana_bardo,
             "pedido_refino": dict(cidade.pedido_refino),
+            "mercado_negro": cidade.estoque_negro.exportar(),
             "sequencia_estalo": cidade.estalo.sequencia,
         }
 
@@ -159,6 +161,13 @@ class Salvamento:
             type(valor) is not int or valor < 0 for valor in p.atributos.values()
         ):
             raise ValueError("Atributos inválidos.")
+        try:
+            for item, categoria in ((p.arma, "arma"), (p.armadura, "armadura")):
+                if item is not None and dados_item(item).categoria != categoria:
+                    raise ValueError("Equipamento inválido.")
+        except (KeyError, AttributeError) as erro:
+            raise ValueError("Equipamento desconhecido.") from erro
+        p.recalcular_vida()
         if (
             p.adulto is not True or not 0 < p.vida <= p.vida_maxima
             or p.estamina > p.estamina_maxima or p.furia > FURIA_MAXIMA
@@ -166,12 +175,6 @@ class Salvamento:
             or p.capacidade not in (4, 8, 12) or espacos_ocupados(p.mochila) > p.capacidade
         ):
             raise ValueError("Estado do personagem inválido.")
-        try:
-            for item, categoria in ((p.arma, "arma"), (p.armadura, "armadura")):
-                if item is not None and dados_item(item).categoria != categoria:
-                    raise ValueError("Equipamento inválido.")
-        except KeyError as erro:
-            raise ValueError("Equipamento desconhecido.") from erro
         return p
 
     def restaurar(self, jogo: Jogo, dados: dict) -> None:
@@ -204,10 +207,15 @@ class Salvamento:
         mundo.especiais.concluidas = {IDS_ANTIGOS.get(id, id) for id in concluidas}
         pendentes = dados.get("recompensas_especiais_pendentes", {})
         if not isinstance(pendentes, dict) or any(
-            item not in ITENS or type(qtd) is not int or qtd <= 0
+            type(qtd) is not int or qtd <= 0
             for item, qtd in pendentes.items()
         ):
             raise ValueError("Recompensas especiais inválidas.")
+        try:
+            for item in pendentes:
+                dados_item(item)
+        except KeyError as erro:
+            raise ValueError("Recompensa especial desconhecida.") from erro
         mundo.especiais.pendentes = Counter(pendentes)
         jogo.capitulo.concluidos = inteiro(dados, "capitulo", 0, 3)
         provas = dados["provas"]
@@ -235,6 +243,14 @@ class Salvamento:
         mundo.forrageios = inteiro(dados, "forrageios", 0, MAX_FORRAGEIO)
         mundo.ultima_situacao = dict(dados["ultimas_situacoes"])
         cidade = mundo.cidade
+        if "mercado_negro" in dados:
+            cidade.estoque_negro.restaurar(dados["mercado_negro"], mundo.calendario.ciclo)
+        else:
+            # A primeira visita a partir de um save antigo também tem oferta estável.
+            identidade = jogo.personagem.nome.encode("utf-8")
+            cidade.estoque_negro.semente = int.from_bytes(
+                blake2b(identidade, digest_size=8).digest(), "big"
+            )
         if "sequencia_estalo" in dados:
             cidade.estalo.sequencia = inteiro(
                 dados, "sequencia_estalo", 0, VITORIAS_ANTES_TRAPACA

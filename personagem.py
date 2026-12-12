@@ -7,7 +7,7 @@ from balanceamento import (
     ESCALA_VIDA, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
     MANA_POR_DESCANSO, estamina_maxima, perda_xp, xp_proximo,
 )
-from itens import dados_item, espacos_ocupados
+from itens import bonus_equipamento, dados_item, espacos_ocupados
 
 
 def validar_nome(nome: str) -> str:
@@ -38,7 +38,9 @@ class Combatente:
 
     @property
     def estamina_maxima(self) -> int:
-        return estamina_maxima(self.atributos["DES"])
+        return estamina_maxima(self.atributos["DES"]) + bonus_equipamento(
+            self.armadura, "Estamina máxima"
+        )
 
     @property
     def tipo_ataque(self) -> str:
@@ -85,7 +87,9 @@ class Personagem(Combatente):
 
     @property
     def mana_maxima(self) -> int:
-        return MANA_BASE + self.atributos["INT"] if self.adulto else 0
+        if not self.adulto:
+            return 0
+        return MANA_BASE + self.atributos["INT"] + bonus_equipamento(self.armadura, "Mana máxima")
 
     def restaurar_mana(self, quantidade: int) -> int:
         ganho = min(quantidade, self.mana_maxima - self.mana)
@@ -93,7 +97,10 @@ class Personagem(Combatente):
         return ganho
 
     def recalcular_vida(self) -> None:
-        self.vida_maxima = (10 + 2 * self.atributos["VIT"]) * ESCALA_VIDA
+        self.vida_maxima = (
+            (10 + 2 * self.atributos["VIT"]) * ESCALA_VIDA
+            + bonus_equipamento(self.armadura, "Vida máxima")
+        )
 
     def descansar(self) -> None:
         self.vida = self.vida_maxima
@@ -167,4 +174,9 @@ class Personagem(Combatente):
             return False
         self.mochila = +carga
         setattr(self, campo, nome)
+        if campo == "armadura":
+            self.recalcular_vida()
+            self.vida = min(self.vida, self.vida_maxima)
+            self.estamina = min(self.estamina, self.estamina_maxima)
+            self.mana = min(self.mana, self.mana_maxima)
         return True

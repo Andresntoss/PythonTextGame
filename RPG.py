@@ -51,7 +51,7 @@ class Janela:
         self.audio = Audio()
         self.retratos: dict[int, tk.PhotoImage] = {}
         self.detalhes: Caracteristicas | None = None
-        raiz.title("RPG de texto · V4.2")
+        raiz.title("RPG de texto · V5")
         raiz.geometry("1180x720")
         raiz.minsize(860, 550)
         raiz.protocol("WM_DELETE_WINDOW", self.fechar)
@@ -485,7 +485,7 @@ class Janela:
 
 def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
     """Exibe os saves antes de iniciar uma campanha."""
-    raiz.title("RPG de texto · V4.2")
+    raiz.title("RPG de texto · V5")
     raiz.geometry("650x420")
     painel = ttk.Frame(raiz, padding=25)
     painel.pack(fill="both", expand=True)

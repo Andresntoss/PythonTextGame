@@ -12,6 +12,7 @@ from balanceamento import (
 from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
 from consumiveis import Curas, PocoesMana
 from inimigos import adversario_regional
+from itens import bonus_equipamento
 from rolagens import Prova
 
 if TYPE_CHECKING:
@@ -228,20 +229,27 @@ class Expedicao:
     def combater(self) -> None:
         nivel = min(self.limite_nivel, self.nivel + int(self.final))
         criatura = adversario_regional(self.regiao, self.evento.inimigo, nivel, self.final)
+        bonus_xp = bonus_equipamento(self.jogo.personagem.arma, "XP de combate")
         self.jogo.iniciar_combate(
-            criatura, partial(self.vencer_combate, nivel), self.mundo.morrer,
+            criatura, partial(self.vencer_combate, nivel, bonus_xp), self.mundo.morrer,
             self.fugir,
         )
 
-    def vencer_combate(self, nivel: int) -> None:
+    def vencer_combate(self, nivel: int, bonus_xp: int = 0) -> None:
         self.mundo.recarregar_forrageio()
-        self.concluir_etapa(nivel, "comum")
+        self.concluir_etapa(nivel, "comum", bonus_xp)
 
-    def concluir_etapa(self, nivel: int | None = None, tipo: str = "evento") -> None:
+    def concluir_etapa(
+        self, nivel: int | None = None, tipo: str = "evento", bonus_xp: int = 0,
+    ) -> None:
         self.objetivo = self.objetivo or self.evento.objetivo
         nivel = nivel if nivel is not None else min(self.limite_nivel, self.nivel + int(self.final))
         tipo = "final" if self.final else tipo
-        self.xp += xp_encontro(nivel, self.jogo.personagem.nivel, tipo)
+        xp = xp_encontro(nivel, self.jogo.personagem.nivel, tipo)
+        adicional = xp * bonus_xp // 100
+        self.xp += xp + adicional
+        if adicional:
+            self.jogo.narrar(f"A arma concede +{adicional} XP provisório.", "ganho")
         if self.jogo.sorteio.randrange(1000) < CHANCE_BANDAGEM_POR_MIL:
             self.mundo.oferecer_achado("Bandagem", self.avancar, self.saques)
         elif self.evento.saque and self.jogo.sorteio.random() < CHANCE_SAQUE:

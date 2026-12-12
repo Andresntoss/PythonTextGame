@@ -1,6 +1,7 @@
 """Fichas de adversários para o mesmo sistema de combate do jogador."""
 
 from itens import separar_refino
+from modificadores import separar_modificadores
 from personagem import Combatente
 
 
@@ -162,6 +163,6 @@ SINAIS_POR_ESTILO = {
 
 def descrever_intencao(inimigo: Combatente, acao: str) -> str:
     """Usa o mesmo sinal para inimigos que atacam da mesma maneira."""
-    estilo = separar_refino(inimigo.arma)[0] if inimigo.arma else ESTILOS.get(inimigo.nome, "")
+    estilo = separar_modificadores(separar_refino(inimigo.arma)[0])[0] if inimigo.arma else ESTILOS.get(inimigo.nome, "")
     sinal = SINAIS_POR_ESTILO.get(estilo, {}).get(acao, SINAIS[acao])
     return f"{inimigo.nome} {sinal}."

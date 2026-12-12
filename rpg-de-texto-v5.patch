@@ -1,0 +1,871 @@
+diff --git a/LEIA-ME.md b/LEIA-ME.md
+index b1a803d..e3bfaac 100644
+--- a/LEIA-ME.md
++++ b/LEIA-ME.md
+@@ -1,4 +1,4 @@
+-# RPG de texto — Versão 4.1
++# RPG de texto — Versão 5
+ 
+ Extraia o ZIP em uma pasta nova e abra-a no VS Code. No Windows, use Python
+ 3.10 ou superior com Tkinter. No terminal:
+@@ -13,9 +13,22 @@ acompanham o código. O Esconderijo permite escolher a trilha que toca enquanto
+ Duas faixas são desbloqueadas na entrega dos contratos. Use os botões
+ separados para silenciar música ou áudio de ambiente e efeitos.
+ 
++## Mercado Negro
++
++Na semana 4, procure o Mercado Negro no menu de Valdorna. São cinco ofertas
++mensais, com uma unidade por vaga e estoque persistente no save. Cada vaga
++tem 80% de chance de oferecer mercadoria comum ou incomum com desconto,
++10% de oferecer material raro e 10% de oferecer equipamento modificado.
++As duas últimas categorias custam três vezes o valor base.
++
++Armas podem receber crítico, dano físico ou XP de combate em expedições.
++Armaduras podem receber esquiva, Vida, Mana ou Estamina máximas.
++As peças têm um modificador, com intensidade fraca, média ou forte.
++Equipar uma armadura aumenta o limite do recurso sem recuperar o valor atual.
++
+ ## Campanha e saves
+ 
+-Os dois slots continuam manuais. O diretório de saves é
++Os quatro slots continuam manuais. O diretório de saves é
+ `%USERPROFILE%\.rpg-de-texto` no Windows e `~/.rpg-de-texto` em outros
+ sistemas. Um slot da v2 pode ser carregado nesta versão. Ao salvá-lo aqui,
+ o slot passa ao formato novo. Se você usa as duas versões, copie o save
+diff --git a/RPG.py b/RPG.py
+index 49e30e2..7724b0b 100644
+--- a/RPG.py
++++ b/RPG.py
+@@ -51,7 +51,7 @@ class Janela:
+         self.audio = Audio()
+         self.retratos: dict[int, tk.PhotoImage] = {}
+         self.detalhes: Caracteristicas | None = None
+-        raiz.title("RPG de texto · V4.2")
++        raiz.title("RPG de texto · V5")
+         raiz.geometry("1180x720")
+         raiz.minsize(860, 550)
+         raiz.protocol("WM_DELETE_WINDOW", self.fechar)
+@@ -485,7 +485,7 @@ class Janela:
+ 
+ def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
+     """Exibe os saves antes de iniciar uma campanha."""
+-    raiz.title("RPG de texto · V4.2")
++    raiz.title("RPG de texto · V5")
+     raiz.geometry("650x420")
+     painel = ttk.Frame(raiz, padding=25)
+     painel.pack(fill="both", expand=True)
+diff --git a/balanceamento.py b/balanceamento.py
+index e360d3f..52e8158 100644
+--- a/balanceamento.py
++++ b/balanceamento.py
+@@ -107,13 +107,13 @@ def estamina_maxima(destreza: int) -> int:
+     return ESTAMINA_MAXIMA + 3 * destreza // 2
+ 
+ 
+-def chance_critico(sorte: int) -> int:
++def chance_critico(sorte: int, bonus_pp: int = 0) -> int:
+     """Retorna a chance em décimos de ponto percentual."""
+-    return min(250, sorte * 11)
++    return min(250, sorte * 11 + 10 * bonus_pp)
+ 
+ 
+-def chance_esquiva(agilidade: int) -> int:
+-    return min(300, agilidade * 9)
++def chance_esquiva(agilidade: int, bonus_pp: int = 0) -> int:
++    return min(300, agilidade * 9 + 10 * bonus_pp)
+ 
+ 
+ def chance_duplicar(sorte: int) -> int:
+diff --git a/calendario.py b/calendario.py
+index 5e07453..27cc598 100644
+--- a/calendario.py
++++ b/calendario.py
+@@ -14,6 +14,10 @@ class Calendario:
+     def ciclo(self) -> int:
+         return self.semanas // DESCANSOS_MENSAIS
+ 
++    @property
++    def ultima_semana(self) -> bool:
++        return self.semanas % DESCANSOS_MENSAIS == DESCANSOS_MENSAIS - 1
++
+     @property
+     def data(self) -> str:
+         return (
+diff --git a/cidade.py b/cidade.py
+index 9935f66..789e2c6 100644
+--- a/cidade.py
++++ b/cidade.py
+@@ -12,6 +12,7 @@ from estalo import Estalo
+ from falas_bardo import FALAS_BARDO
+ from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
+ from itens import ITENS, dados_item
++from mercado_negro import EstoqueMercadoNegro, preco_mercado_negro
+ from refino import (
+     FRAGMENTO_REFINO, chance_com_fragmento, custo_refino, oferta, sortear_pedido, tentar,
+ )
+@@ -33,6 +34,7 @@ class Cidade:
+         self.ciclo_quadro = -1
+         self.quadro: list[str] = []
+         self.ultima_semana_bardo = -1
++        self.estoque_negro = EstoqueMercadoNegro()
+         self.entregues: set[str] = set()
+         self.pedido_refino: Counter[str] = Counter()
+ 
+@@ -43,8 +45,55 @@ class Cidade:
+     def abrir(self) -> None:
+         self.jogo.local = "Cidade"
+         self.jogo.apresentar_local("Cidade")
+-        self.jogo.menu(("Mercado", self.mercado), ("Armeiro", self.armeiro),
+-                       ("Banco", self.banco), ("Taverna da Guilda", self.taverna))
++        opcoes = [
++            ("Mercado", self.mercado), ("Armeiro", self.armeiro),
++            ("Banco", self.banco), ("Taverna da Guilda", self.taverna),
++        ]
++        if self.mercado_negro_disponivel():
++            opcoes.append(("Mercado Negro", self.mercado_negro))
++        self.jogo.menu(*opcoes)
++
++    def mercado_negro_disponivel(self) -> bool:
++        return self.jogo.mundo.calendario.ultima_semana
++
++    def mercado_negro(self) -> None:
++        if not self.mercado_negro_disponivel():
++            self.abrir()
++            return
++        self.estoque_negro.preparar(self.jogo.mundo.calendario.ciclo)
++        opcoes = []
++        for vaga, nome in enumerate(self.estoque_negro.ofertas):
++            if nome is None:
++                continue
++            preco = preco_mercado_negro(nome)
++            raro = dados_item(nome).raridade
++            opcoes.append((
++                f"Comprar {nome} · {preco} ouro", partial(self.comprar_mercado_negro, vaga),
++                self.p.ouro >= preco and self.p.pode_carregar(nome), raro, raro,
++            ))
++        if not opcoes:
++            self.jogo.narrar("O vendedor já negociou toda a mercadoria deste mês.")
++        self.jogo.menu(*opcoes, ("Voltar à Cidade", self.abrir))
++
++    def comprar_mercado_negro(self, vaga: int) -> None:
++        estoque = self.estoque_negro
++        if (
++            not self.mercado_negro_disponivel()
++            or estoque.ciclo != self.jogo.mundo.calendario.ciclo
++            or not 0 <= vaga < len(estoque.ofertas)
++        ):
++            return
++        nome = estoque.ofertas[vaga]
++        if nome is None:
++            return
++        preco = preco_mercado_negro(nome)
++        if self.p.ouro < preco or not self.p.pode_carregar(nome):
++            return
++        self.p.ouro -= preco
++        self.p.mochila[nome] += 1
++        estoque.ofertas[vaga] = None
++        self.jogo.narrar(f"Você compra {nome} por {preco} ouro.")
++        self.mercado_negro()
+ 
+     def mercado(self) -> None:
+         self.jogo.apresentar_local("Mercado")
+diff --git a/combate.py b/combate.py
+index 76edbe7..6148abd 100644
+--- a/combate.py
++++ b/combate.py
+@@ -10,7 +10,7 @@ from balanceamento import (
+     chance_critico, chance_esquiva,
+     RECUPERACAO_ESTAMINA, VANTAGENS,
+ )
+-from itens import dados_item, separar_refino
++from itens import bonus_equipamento, dados_item, separar_refino
+ from magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
+ from inimigos import descrever_intencao
+ from personagem import Combatente, Personagem
+@@ -31,7 +31,9 @@ def calcular_dano(
+     vantagem = VANTAGENS.get(tipo, {}).get(armadura, 100)
+     bonus = arma.bonus if arma and arma.golpe == acao else 0
+     defesa = 100 - DEFESA_PERCENTUAL if defendendo else 100
+-    return max(1, (dano * (100 + bonus) * vantagem * defesa + 500000) // 1000000)
++    modificador = bonus_equipamento(atacante.arma, "Dano físico") if arma else 0
++    dano = dano * (100 + bonus) * (100 + modificador) * vantagem * defesa
++    return max(1, (dano + 50_000_000) // 100_000_000)
+ 
+ 
+ class Combate:
+@@ -221,7 +223,7 @@ class Combate:
+             yield f"{ator.nome} perde o equilíbrio e cai.", False
+         # A esquiva ocorre antes dos efeitos de acerto.
+         if alvo is self.jogador and self.sorteio.randrange(1000) < chance_esquiva(
+-            alvo.atributos["AGI"]
++            alvo.atributos["AGI"], bonus_equipamento(alvo.armadura, "Esquiva")
+         ):
+             self.efeitos.append("esquiva")
+             yield f"{alvo.nome} esquiva do golpe.", True
+@@ -229,7 +231,9 @@ class Combate:
+         dano = calcular_dano(ator, alvo, acao, resposta == "Defender")
+         critico = dado == 20 or (
+             2 <= dado <= 19 and ator is self.jogador
+-            and self.sorteio.randrange(1000) < chance_critico(ator.atributos["SOR"])
++            and self.sorteio.randrange(1000) < chance_critico(
++                ator.atributos["SOR"], bonus_equipamento(ator.arma, "Crítico")
++            )
+         )
+         if critico:
+             fator = DANO_CRITICO_PERCENTUAL
+diff --git a/especiais.py b/especiais.py
+index 8e12d12..3a1e08b 100644
+--- a/especiais.py
++++ b/especiais.py
+@@ -10,6 +10,7 @@ from inimigos import adversario_regional
+ from itens import ITENS
+ from missoes_especiais import MISSOES_ESPECIAIS
+ from missoes_especiais import parte_anterior
++from modificadores import BASES_MODIFICAVEIS, gerar_modificado
+ from rolagens import Prova
+ 
+ if TYPE_CHECKING:
+@@ -31,7 +32,11 @@ def validar_missao(missao: dict) -> None:
+                 or puzzle["destino"] not in cenas or puzzle["dano"] <= 0
+             ):
+                 raise ValueError(f'Cena "{nome}": puzzle inválido.')
+-        for item, quantidade in cena.get("recompensa", {}).get("itens", {}).items():
++        recompensa = cena.get("recompensa", {})
++        base = recompensa.get("equipamento_modificado")
++        if base is not None and not any(base in bases for bases in BASES_MODIFICAVEIS.values()):
++            raise ValueError(f'Cena "{nome}": base de recompensa inválida.')
++        for item, quantidade in recompensa.get("itens", {}).items():
+             if item not in ITENS or type(quantidade) is not int or quantidade <= 0:
+                 raise ValueError(f'Cena "{nome}": recompensa inválida.')
+         for texto, destino, *extras in cena.get("escolhas", ()):
+@@ -227,8 +232,12 @@ class Especiais:
+         self.jogo.ganhar_xp(xp)
+         ganhos = f"+{ouro} ouro · +{xp} XP" if ouro else f"+{xp} XP"
+         self.jogo.narrar(f"Missão concluída. {ganhos}.", "ganho")
+-        self.pendentes.update(recompensa.get("itens", {}))
+-        for item in recompensa.get("itens", {}):
++        itens = Counter(recompensa.get("itens", {}))
++        base = recompensa.get("equipamento_modificado")
++        if base:
++            itens[gerar_modificado(base, self.jogo.sorteio)] += 1
++        self.pendentes.update(itens)
++        for item in itens:
+             self.entregar(item)
+             if self.pendentes[item]:
+                 self.jogo.narrar(f"A Guilda guarda {item} ×{self.pendentes[item]} para você.", "aviso")
+diff --git a/expedicao.py b/expedicao.py
+index 002427a..0ec5173 100644
+--- a/expedicao.py
++++ b/expedicao.py
+@@ -12,6 +12,7 @@ from balanceamento import (
+ from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
+ from consumiveis import Curas, PocoesMana
+ from inimigos import adversario_regional
++from itens import bonus_equipamento
+ from rolagens import Prova
+ 
+ if TYPE_CHECKING:
+@@ -228,20 +229,27 @@ class Expedicao:
+     def combater(self) -> None:
+         nivel = min(self.limite_nivel, self.nivel + int(self.final))
+         criatura = adversario_regional(self.regiao, self.evento.inimigo, nivel, self.final)
++        bonus_xp = bonus_equipamento(self.jogo.personagem.arma, "XP de combate")
+         self.jogo.iniciar_combate(
+-            criatura, partial(self.vencer_combate, nivel), self.mundo.morrer,
++            criatura, partial(self.vencer_combate, nivel, bonus_xp), self.mundo.morrer,
+             self.fugir,
+         )
+ 
+-    def vencer_combate(self, nivel: int) -> None:
++    def vencer_combate(self, nivel: int, bonus_xp: int = 0) -> None:
+         self.mundo.recarregar_forrageio()
+-        self.concluir_etapa(nivel, "comum")
++        self.concluir_etapa(nivel, "comum", bonus_xp)
+ 
+-    def concluir_etapa(self, nivel: int | None = None, tipo: str = "evento") -> None:
++    def concluir_etapa(
++        self, nivel: int | None = None, tipo: str = "evento", bonus_xp: int = 0,
++    ) -> None:
+         self.objetivo = self.objetivo or self.evento.objetivo
+         nivel = nivel if nivel is not None else min(self.limite_nivel, self.nivel + int(self.final))
+         tipo = "final" if self.final else tipo
+-        self.xp += xp_encontro(nivel, self.jogo.personagem.nivel, tipo)
++        xp = xp_encontro(nivel, self.jogo.personagem.nivel, tipo)
++        adicional = xp * bonus_xp // 100
++        self.xp += xp + adicional
++        if adicional:
++            self.jogo.narrar(f"A arma concede +{adicional} XP provisório.", "ganho")
+         if self.jogo.sorteio.randrange(1000) < CHANCE_BANDAGEM_POR_MIL:
+             self.mundo.oferecer_achado("Bandagem", self.avancar, self.saques)
+         elif self.evento.saque and self.jogo.sorteio.random() < CHANCE_SAQUE:
+diff --git a/ficha_visual.py b/ficha_visual.py
+index f92e7d7..ffd2229 100644
+--- a/ficha_visual.py
++++ b/ficha_visual.py
+@@ -6,7 +6,7 @@ from tkinter import ttk
+ 
+ from balanceamento import ESCALA_VIDA, FURIA_MAXIMA, chance_critico, chance_duplicar, chance_esquiva
+ from guilda import regiao_contrato
+-from itens import dados_item
++from itens import bonus_equipamento, dados_item
+ 
+ ATRIBUTOS = {
+     "FOR": ("Força", "Aumenta o dano físico e ajuda nos testes de força."),
+@@ -145,13 +145,15 @@ class Caracteristicas:
+     def impacto(self, codigo: str) -> str:
+         p = self.jogo.personagem
+         valor = p.atributos[codigo]
++        esquiva = chance_esquiva(valor, bonus_equipamento(p.armadura, "Esquiva"))
++        critico = chance_critico(valor, bonus_equipamento(p.arma, "Crítico"))
+         return {
+             "FOR": f"+{ESCALA_VIDA * (valor // 2)} no dano físico base",
+-            "AGI": f"{percentual(chance_esquiva(valor))} de esquiva",
++            "AGI": f"{percentual(esquiva)} de esquiva",
+             "VIT": f"{p.vida_maxima} PV máximos",
+             "INT": f"{p.mana_maxima} Mana máxima",
+             "DES": f"{p.estamina_maxima} estamina máxima",
+-            "SOR": f"{percentual(chance_critico(valor))} crítico · {percentual(chance_duplicar(valor))} duplicação",
++            "SOR": f"{percentual(critico)} crítico · {percentual(chance_duplicar(valor))} duplicação",
+         }[codigo]
+ 
+     def atualizar(self) -> None:
+diff --git a/inimigos.py b/inimigos.py
+index d23f961..974749d 100644
+--- a/inimigos.py
++++ b/inimigos.py
+@@ -1,6 +1,7 @@
+ """Fichas de adversários para o mesmo sistema de combate do jogador."""
+ 
+ from itens import separar_refino
++from modificadores import separar_modificadores
+ from personagem import Combatente
+ 
+ 
+@@ -162,6 +163,6 @@ SINAIS_POR_ESTILO = {
+ 
+ def descrever_intencao(inimigo: Combatente, acao: str) -> str:
+     """Usa o mesmo sinal para inimigos que atacam da mesma maneira."""
+-    estilo = separar_refino(inimigo.arma)[0] if inimigo.arma else ESTILOS.get(inimigo.nome, "")
++    estilo = separar_modificadores(separar_refino(inimigo.arma)[0])[0] if inimigo.arma else ESTILOS.get(inimigo.nome, "")
+     sinal = SINAIS_POR_ESTILO.get(estilo, {}).get(acao, SINAIS[acao])
+     return f"{inimigo.nome} {sinal}."
+diff --git a/itens.py b/itens.py
+index b8eaddd..754a5aa 100644
+--- a/itens.py
++++ b/itens.py
+@@ -1,9 +1,10 @@
+ """Catálogo de itens e regras de ocupação da mochila."""
+ 
+ from collections import Counter
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ 
+ from balanceamento import CHANCES_REFINO, PRECO_POCAO_CURA, PRECO_POCAO_MANA
++from modificadores import separar_modificadores
+ 
+ 
+ @dataclass(frozen=True)
+@@ -53,19 +54,34 @@ ITENS = {
+ }
+ 
+ def separar_refino(nome: str) -> tuple[str, int]:
+-    """Localiza o modelo da arma e o nível da peça individual."""
+-    if nome in ITENS:
+-        return nome, 0
+-    base, separador, sufixo = nome.rpartition(" +")
+-    if separador and base in ITENS and ITENS[base].categoria == "arma":
+-        for nivel in range(1, len(CHANCES_REFINO) + 1):
+-            if sufixo == str(nivel) and base != "Tocha":
+-                return base, nivel
++    """Separa o nível de refino da identidade completa da arma."""
++    try:
++        base, _ = separar_modificadores(nome)
++        if base in ITENS:
++            return nome, 0
++    except KeyError:
++        pass
++    identidade, separador, sufixo = nome.rpartition(" +")
++    if separador and sufixo in {str(n) for n in range(1, len(CHANCES_REFINO) + 1)}:
++        base, _ = separar_modificadores(identidade)
++        if base != "Tocha" and base in ITENS and ITENS[base].categoria == "arma":
++            return identidade, int(sufixo)
+     raise KeyError(nome)
+ 
+ 
+ def dados_item(nome: str) -> Item:
+-    return ITENS[separar_refino(nome)[0]]
++    identidade, _ = separar_refino(nome)
++    base, bonus = separar_modificadores(identidade)
++    item = ITENS[base]
++    return replace(item, raridade="Raro", compravel=False) if bonus else item
++
++
++def bonus_equipamento(peca: str | None, efeito: str) -> int:
++    if not peca:
++        return 0
++    identidade, _ = separar_refino(peca)
++    _, bonus = separar_modificadores(identidade)
++    return sum(valor for nome, valor in bonus if nome == efeito)
+ 
+ 
+ TABELAS_FORRAGEIO = {
+diff --git a/mercado_negro.py b/mercado_negro.py
+new file mode 100644
+index 0000000..5098bb5
+--- /dev/null
++++ b/mercado_negro.py
+@@ -0,0 +1,83 @@
++"""Ofertas mensais do Mercado Negro e estado persistido do estoque."""
++
++from random import Random
++from secrets import randbits
++
++from itens import ITENS, MATERIAIS_RAROS, dados_item, separar_refino
++from modificadores import BASES_MODIFICAVEIS, gerar_modificado, separar_modificadores
++
++VAGAS_MERCADO_NEGRO = 5
++CHANCE_OFERTA_RARA = 10
++CHANCE_OFERTA_EQUIPAMENTO = 10
++MULTIPLICADOR_PRECO = 3
++PERCENTUAL_PRECO_COMUM = 80
++EQUIPAMENTOS = tuple(base for bases in BASES_MODIFICAVEIS.values() for base in bases)
++MERCADORIAS_COMUNS = tuple(
++    nome for nome, item in ITENS.items()
++    if item.categoria in ("vendável", "consumível") and item.raridade != "Raro"
++    and item.preco * PERCENTUAL_PRECO_COMUM // 100 > max(1, item.preco // 2)
++)
++
++
++def preco_mercado_negro(nome: str) -> int:
++    item = dados_item(nome)
++    if item.raridade == "Raro":
++        return item.preco * MULTIPLICADOR_PRECO
++    return item.preco * PERCENTUAL_PRECO_COMUM // 100
++
++
++def sortear_oferta(sorteio: Random) -> str:
++    dado = sorteio.randrange(100)
++    if dado < CHANCE_OFERTA_RARA:
++        return sorteio.choice(MATERIAIS_RAROS)
++    if dado < CHANCE_OFERTA_RARA + CHANCE_OFERTA_EQUIPAMENTO:
++        return gerar_modificado(sorteio.choice(EQUIPAMENTOS), sorteio)
++    return sorteio.choice(MERCADORIAS_COMUNS)
++
++
++class EstoqueMercadoNegro:
++    """Mantém as mesmas cinco vagas até o fim do mês."""
++
++    def __init__(self) -> None:
++        self.semente = randbits(64)
++        self.ciclo = -1
++        self.ofertas: list[str | None] = []
++
++    def preparar(self, ciclo: int) -> None:
++        if ciclo == self.ciclo:
++            return
++        sorteio = Random(f"{self.semente}:{ciclo}")
++        self.ofertas = [sortear_oferta(sorteio) for _ in range(VAGAS_MERCADO_NEGRO)]
++        self.ciclo = ciclo
++
++    def exportar(self) -> dict:
++        return {
++            "semente": self.semente, "ciclo": self.ciclo, "ofertas": self.ofertas.copy(),
++        }
++
++    def restaurar(self, dados: dict, ciclo_atual: int) -> None:
++        if not isinstance(dados, dict):
++            raise ValueError("Estoque do Mercado Negro inválido.")
++        semente = dados.get("semente")
++        ciclo = dados.get("ciclo")
++        ofertas = dados.get("ofertas")
++        if (
++            type(semente) is not int or not 0 <= semente < 2**64
++            or type(ciclo) is not int or not -1 <= ciclo <= ciclo_atual
++            or not isinstance(ofertas, list)
++            or len(ofertas) != (0 if ciclo == -1 else VAGAS_MERCADO_NEGRO)
++        ):
++            raise ValueError("Estoque do Mercado Negro inválido.")
++        try:
++            for nome in ofertas:
++                if nome is None or nome in MERCADORIAS_COMUNS or nome in MATERIAIS_RAROS:
++                    continue
++                if not isinstance(nome, str):
++                    raise ValueError("Oferta inválida no Mercado Negro.")
++                identidade, refino = separar_refino(nome)
++                base, bonus = separar_modificadores(identidade)
++                if refino or base not in EQUIPAMENTOS or not bonus:
++                    raise ValueError("Oferta inválida no Mercado Negro.")
++        except KeyError as erro:
++            raise ValueError("Oferta desconhecida no Mercado Negro.") from erro
++        self.semente, self.ciclo, self.ofertas = semente, ciclo, ofertas.copy()
+diff --git a/missoes_especiais.py b/missoes_especiais.py
+index 0a2e845..083eb54 100644
+--- a/missoes_especiais.py
++++ b/missoes_especiais.py
+@@ -32,8 +32,12 @@ def cena(texto: str, *escolhas: tuple, ato: str = "", puzzle: dict | None = None
+     return dados
+ 
+ 
+-def final(rotulo: str, texto: str, xp: int, **itens: int) -> dict:
+-    return {"texto": f"{rotulo}\n\n{texto}", "recompensa": {"xp": xp, "itens": itens}}
++def final(rotulo: str, texto: str, xp: int, *,
++          equipamento_modificado: str | None = None, **itens: int) -> dict:
++    recompensa = {"xp": xp, "itens": itens}
++    if equipamento_modificado is not None:
++        recompensa["equipamento_modificado"] = equipamento_modificado
++    return {"texto": f"{rotulo}\n\n{texto}", "recompensa": recompensa}
+ 
+ 
+ def missao(
+@@ -1024,8 +1028,10 @@ CATACUMBAS_DO_ECO = missao(
+             "e os canais confirmam a ordem assinada pelo prior. A produção "
+             "é suspensa, e as famílias recebem abrigo enquanto as casas "
+             "são vistoriadas. Quando o fluxo volta ao repouso, a equipe "
+-            "retira do selo um Fragmento arcano e o entrega a você.",
++            "retira do selo um Fragmento arcano e o entrega a você. "
++            "A Guilda também libera uma das lanças apreendidas na forja.",
+             175,
++            equipamento_modificado="Lança",
+             **{
+                 "Bandagem": 1,
+                 "Fragmento arcano": 1,
+diff --git a/modificadores.py b/modificadores.py
+new file mode 100644
+index 0000000..35d917d
+--- /dev/null
++++ b/modificadores.py
+@@ -0,0 +1,52 @@
++"""Regras para gerar e preservar modificadores de equipamentos."""
++
++from random import Random
++
++BASES_MODIFICAVEIS = {
++    "arma": ("Espada simples", "Machado", "Lança", "Maça"),
++    "armadura": ("Gibão acolchoado", "Colete de couro", "Peitoral de placa"),
++}
++MODIFICADORES = {
++    "Crítico": ("arma", " p.p.", (2, 4, 6)),
++    "Dano físico": ("arma", "%", (3, 5, 7)),
++    "XP de combate": ("arma", "%", (4, 7, 10)),
++    "Esquiva": ("armadura", " p.p.", (2, 4, 6)),
++    "Vida máxima": ("armadura", " PV", (20, 30, 40)),
++    "Mana máxima": ("armadura", "", (1, 3, 5)),
++    "Estamina máxima": ("armadura", "", (5, 8, 12)),
++}
++PESOS_INTENSIDADE = (60, 30, 10)
++LIMITE_MODIFICADORES = 1
++SEPARADOR = " | "
++
++
++def rotulo(efeito: str, valor: int) -> str:
++    return f"{efeito} +{valor}{MODIFICADORES[efeito][1]}"
++
++
++def separar_modificadores(peca: str) -> tuple[str, tuple[tuple[str, int], ...]]:
++    """Lê a lista de bônus sem alterar as chaves legadas de inventário."""
++    base, *rotulos = peca.split(SEPARADOR)
++    if not rotulos:
++        return base, ()
++    categoria = next((tipo for tipo, bases in BASES_MODIFICAVEIS.items() if base in bases), None)
++    if not categoria or len(rotulos) > LIMITE_MODIFICADORES:
++        raise KeyError(peca)
++    permitidos = {
++        rotulo(efeito, valor): (efeito, valor)
++        for efeito, (tipo, _, valores) in MODIFICADORES.items() if tipo == categoria
++        for valor in valores
++    }
++    bonus = tuple(permitidos[texto] for texto in rotulos)
++    if len({efeito for efeito, _ in bonus}) != len(bonus):
++        raise KeyError(peca)
++    return base, bonus
++
++
++def gerar_modificado(base: str, sorteio: Random) -> str:
++    categoria = next(tipo for tipo, bases in BASES_MODIFICAVEIS.items() if base in bases)
++    efeito = sorteio.choice(tuple(
++        nome for nome, (tipo, _, _) in MODIFICADORES.items() if tipo == categoria
++    ))
++    valor = sorteio.choices(MODIFICADORES[efeito][2], weights=PESOS_INTENSIDADE)[0]
++    return SEPARADOR.join((base, rotulo(efeito, valor)))
+diff --git a/personagem.py b/personagem.py
+index 4b50700..4524dd6 100644
+--- a/personagem.py
++++ b/personagem.py
+@@ -7,7 +7,7 @@ from balanceamento import (
+     ESCALA_VIDA, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
+     MANA_POR_DESCANSO, estamina_maxima, perda_xp, xp_proximo,
+ )
+-from itens import dados_item, espacos_ocupados
++from itens import bonus_equipamento, dados_item, espacos_ocupados
+ 
+ 
+ def validar_nome(nome: str) -> str:
+@@ -38,7 +38,9 @@ class Combatente:
+ 
+     @property
+     def estamina_maxima(self) -> int:
+-        return estamina_maxima(self.atributos["DES"])
++        return estamina_maxima(self.atributos["DES"]) + bonus_equipamento(
++            self.armadura, "Estamina máxima"
++        )
+ 
+     @property
+     def tipo_ataque(self) -> str:
+@@ -85,7 +87,9 @@ class Personagem(Combatente):
+ 
+     @property
+     def mana_maxima(self) -> int:
+-        return MANA_BASE + self.atributos["INT"] if self.adulto else 0
++        if not self.adulto:
++            return 0
++        return MANA_BASE + self.atributos["INT"] + bonus_equipamento(self.armadura, "Mana máxima")
+ 
+     def restaurar_mana(self, quantidade: int) -> int:
+         ganho = min(quantidade, self.mana_maxima - self.mana)
+@@ -93,7 +97,10 @@ class Personagem(Combatente):
+         return ganho
+ 
+     def recalcular_vida(self) -> None:
+-        self.vida_maxima = (10 + 2 * self.atributos["VIT"]) * ESCALA_VIDA
++        self.vida_maxima = (
++            (10 + 2 * self.atributos["VIT"]) * ESCALA_VIDA
++            + bonus_equipamento(self.armadura, "Vida máxima")
++        )
+ 
+     def descansar(self) -> None:
+         self.vida = self.vida_maxima
+@@ -167,4 +174,9 @@ class Personagem(Combatente):
+             return False
+         self.mochila = +carga
+         setattr(self, campo, nome)
++        if campo == "armadura":
++            self.recalcular_vida()
++            self.vida = min(self.vida, self.vida_maxima)
++            self.estamina = min(self.estamina, self.estamina_maxima)
++            self.mana = min(self.mana, self.mana_maxima)
+         return True
+diff --git a/salvamento.py b/salvamento.py
+index cea19c0..24eb9ba 100644
+--- a/salvamento.py
++++ b/salvamento.py
+@@ -4,6 +4,7 @@ import json
+ import os
+ from collections import Counter
+ from dataclasses import fields
++from hashlib import blake2b
+ from pathlib import Path
+ from tempfile import NamedTemporaryFile
+ 
+@@ -14,7 +15,7 @@ from calendario import Calendario
+ from capitulo_1 import RESULTADOS_CAPITULO
+ from estalo import VITORIAS_ANTES_TRAPACA
+ from guilda import CATALOGO, LIMITE_QUADRO
+-from itens import ITENS, dados_item, espacos_ocupados
++from itens import dados_item, espacos_ocupados
+ from jogo import Jogo
+ from missoes_especiais import IDS_ANTIGOS
+ from personagem import Personagem, validar_nome
+@@ -115,6 +116,7 @@ class Salvamento:
+             "entregues": sorted(cidade.entregues),
+             "ultima_semana_bardo": cidade.ultima_semana_bardo,
+             "pedido_refino": dict(cidade.pedido_refino),
++            "mercado_negro": cidade.estoque_negro.exportar(),
+             "sequencia_estalo": cidade.estalo.sequencia,
+         }
+ 
+@@ -159,6 +161,13 @@ class Salvamento:
+             type(valor) is not int or valor < 0 for valor in p.atributos.values()
+         ):
+             raise ValueError("Atributos inválidos.")
++        try:
++            for item, categoria in ((p.arma, "arma"), (p.armadura, "armadura")):
++                if item is not None and dados_item(item).categoria != categoria:
++                    raise ValueError("Equipamento inválido.")
++        except (KeyError, AttributeError) as erro:
++            raise ValueError("Equipamento desconhecido.") from erro
++        p.recalcular_vida()
+         if (
+             p.adulto is not True or not 0 < p.vida <= p.vida_maxima
+             or p.estamina > p.estamina_maxima or p.furia > FURIA_MAXIMA
+@@ -166,12 +175,6 @@ class Salvamento:
+             or p.capacidade not in (4, 8, 12) or espacos_ocupados(p.mochila) > p.capacidade
+         ):
+             raise ValueError("Estado do personagem inválido.")
+-        try:
+-            for item, categoria in ((p.arma, "arma"), (p.armadura, "armadura")):
+-                if item is not None and dados_item(item).categoria != categoria:
+-                    raise ValueError("Equipamento inválido.")
+-        except KeyError as erro:
+-            raise ValueError("Equipamento desconhecido.") from erro
+         return p
+ 
+     def restaurar(self, jogo: Jogo, dados: dict) -> None:
+@@ -204,10 +207,15 @@ class Salvamento:
+         mundo.especiais.concluidas = {IDS_ANTIGOS.get(id, id) for id in concluidas}
+         pendentes = dados.get("recompensas_especiais_pendentes", {})
+         if not isinstance(pendentes, dict) or any(
+-            item not in ITENS or type(qtd) is not int or qtd <= 0
++            type(qtd) is not int or qtd <= 0
+             for item, qtd in pendentes.items()
+         ):
+             raise ValueError("Recompensas especiais inválidas.")
++        try:
++            for item in pendentes:
++                dados_item(item)
++        except KeyError as erro:
++            raise ValueError("Recompensa especial desconhecida.") from erro
+         mundo.especiais.pendentes = Counter(pendentes)
+         jogo.capitulo.concluidos = inteiro(dados, "capitulo", 0, 3)
+         provas = dados["provas"]
+@@ -235,6 +243,14 @@ class Salvamento:
+         mundo.forrageios = inteiro(dados, "forrageios", 0, MAX_FORRAGEIO)
+         mundo.ultima_situacao = dict(dados["ultimas_situacoes"])
+         cidade = mundo.cidade
++        if "mercado_negro" in dados:
++            cidade.estoque_negro.restaurar(dados["mercado_negro"], mundo.calendario.ciclo)
++        else:
++            # A primeira visita a partir de um save antigo também tem oferta estável.
++            identidade = jogo.personagem.nome.encode("utf-8")
++            cidade.estoque_negro.semente = int.from_bytes(
++                blake2b(identidade, digest_size=8).digest(), "big"
++            )
+         if "sequencia_estalo" in dados:
+             cidade.estalo.sequencia = inteiro(
+                 dados, "sequencia_estalo", 0, VITORIAS_ANTES_TRAPACA
+diff --git a/teste_jogo.py b/teste_jogo.py
+index 0266683..5f352d4 100644
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -141,6 +141,132 @@ class TesteJogo(unittest.TestCase):
+         self.escolher(jogo, "FOR")
+         self.assertEqual(jogo.personagem.atributos["FOR"], forca + 1)
+ 
++    def test_mercado_negro_ultima_semana_estoque_e_compra_salva(self):
++        from mercado_negro import preco_mercado_negro
++
++        jogo = self.escapar()
++        cidade = jogo.mundo.cidade
++        cidade.abrir()
++        self.assertFalse(any(o.texto == "Mercado Negro" for o in jogo.opcoes))
++        jogo.mundo.calendario.semanas = 3
++        cidade.abrir()
++        self.escolher(jogo, "Mercado Negro")
++        estoque = cidade.estoque_negro
++        ofertas = estoque.ofertas.copy()
++        self.assertEqual(len(ofertas), 5)
++        cidade.abrir()
++        self.escolher(jogo, "Mercado Negro")
++        self.assertEqual(estoque.ofertas, ofertas)
++
++        p = jogo.personagem
++        p.mochila.clear()
++        p.ouro = 1000
++        nome = ofertas[0]
++        preco = preco_mercado_negro(nome)
++        cidade.comprar_mercado_negro(0)
++        cidade.comprar_mercado_negro(0)
++        self.assertEqual((p.ouro, p.mochila[nome]), (1000 - preco, 1))
++        self.assertIsNone(estoque.ofertas[0])
++        with TemporaryDirectory() as pasta:
++            saves = Salvamento(Path(pasta))
++            saves.salvar(1, jogo)
++            novo = saves.carregar(1)
++            self.escolher(novo, "Mercado Negro")
++            self.assertEqual(novo.mundo.cidade.estoque_negro.ofertas, [None, *ofertas[1:]])
++            novo.mundo.calendario.semanas = 4
++            self.assertFalse(novo.mundo.cidade.mercado_negro_disponivel())
++            novo.mundo.calendario.semanas = 7
++            novo.mundo.cidade.mercado_negro()
++            estoque_novo = novo.mundo.cidade.estoque_negro
++            self.assertEqual(estoque_novo.ciclo, 1)
++            self.assertTrue(all(estoque_novo.ofertas))
++
++    def test_modificadores_refino_tetos_e_arma_guardada(self):
++        from balanceamento import chance_critico, chance_esquiva
++        from itens import bonus_equipamento, separar_refino
++        from mercado_negro import preco_mercado_negro
++        from refino import tentar
++
++        jogo = self.escapar()
++        p = jogo.personagem
++        p.mochila.clear()
++        arma = "Lança | Crítico +4 p.p."
++        vida = "Colete de couro | Vida máxima +40 PV"
++        mana = "Gibão acolchoado | Mana máxima +5"
++        p.mochila.update({arma: 1, vida: 1, mana: 1})
++        atual, teto = p.vida, p.vida_maxima
++        self.assertTrue(p.equipar(vida))
++        self.assertEqual((p.vida, p.vida_maxima), (atual, teto + 40))
++        p.vida = p.vida_maxima
++        mana_atual, mana_base = p.mana, p.mana_maxima
++        self.assertTrue(p.equipar(mana))
++        self.assertEqual((p.vida, p.vida_maxima), (teto, teto))
++        self.assertEqual((p.mana, p.mana_maxima), (mana_atual, mana_base + 5))
++        self.assertTrue(p.equipar(arma))
++        self.assertEqual(preco_mercado_negro(vida), 60)
++        self.assertEqual(preco_mercado_negro("Seda lunar"), 42)
++        self.assertEqual(chance_critico(100, 6), 250)
++        self.assertEqual(chance_esquiva(100, 6), 300)
++
++        p.mochila.clear()
++        p.mochila["Fibra"] = 1
++        self.assertTrue(tentar(p, Counter({"Fibra": 1}), jogo.sorteio))
++        refinada = f"{arma} +1"
++        self.assertEqual(separar_refino(p.arma), (arma, 1))
++        self.assertEqual(bonus_equipamento(p.arma, "Crítico"), 4)
++        p.mochila["Maça"] = 1
++        self.assertTrue(p.equipar("Maça"))
++        jogo.mundo.capacidade_bau = 2
++        jogo.mundo.transferir_bau(refinada, True)
++        with TemporaryDirectory() as pasta:
++            saves = Salvamento(Path(pasta))
++            saves.salvar(1, jogo)
++            novo = saves.carregar(1)
++            self.assertIn(refinada, novo.mundo.bau)
++            self.assertEqual(novo.personagem.mana_maxima, mana_base + 5)
++
++    def test_xp_da_arma_e_fixado_no_inicio_do_combate(self):
++        from balanceamento import xp_encontro
++        from conteudo import Evento
++
++        jogo = self.escapar()
++        personagem = jogo.personagem
++        jogo.mundo.viajar("Floresta")
++        self.escolher(jogo, "Lv 1–10")
++        self.escolher(jogo, "Entrar")
++        expedicao = jogo.mundo.expedicao
++        evento = Evento("Encontro de teste.", (), inimigo="Lobo acuado")
++        expedicao.eventos = (evento, *expedicao.eventos[1:])
++        personagem.arma = "Lança | XP de combate +10%"
++        expedicao.combater()
++        nivel = jogo.combate.inimigo.nivel
++        xp = xp_encontro(nivel, personagem.nivel, "comum")
++        personagem.arma = "Lança"
++        jogo.combate.inimigo.vida = 1
++        self.escolher(jogo, "Ataque fraco")
++        self.assertEqual(expedicao.xp, xp * 110 // 100)
++        self.assertEqual(personagem.xp, 0)
++
++    def test_recompensa_modificada_fica_guardada_na_guilda(self):
++        from missoes_especiais import CATACUMBAS_DO_ECO
++        from modificadores import separar_modificadores
++
++        jogo = self.escapar()
++        jogo.personagem.maior_nivel = 9
++        jogo.personagem.mochila.clear()
++        jogo.personagem.mochila["Fibra"] = 20
++        especiais = jogo.mundo.especiais
++        especiais.iniciar(CATACUMBAS_DO_ECO)
++        especiais.entrar("ideal")
++        self.escolher(jogo, "Concluir missão")
++        peca = next(nome for nome in especiais.pendentes if nome.startswith("Lança | "))
++        self.assertEqual(len(separar_modificadores(peca)[1]), 1)
++        with TemporaryDirectory() as pasta:
++            saves = Salvamento(Path(pasta))
++            saves.salvar(1, jogo)
++            novo = saves.carregar(1)
++            self.assertEqual(novo.mundo.especiais.pendentes[peca], 1)
++
+     def test_bau_compra_melhorias_limites_e_save(self):
+         jogo = self.escapar()
+         mundo = jogo.mundo
