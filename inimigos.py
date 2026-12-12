@@ -60,7 +60,7 @@ RETRATOS = {
     "Saqueador da serra": 15,
     "Sentinela de pedra": 26,
     "Urso do mel": 21,
-    "Vespa gigante": 4,
+    "Vespa gigante": 7,
     "Víbora da mata": 39,
     "Vigia": 14,
     "Segundo guarda": 14,

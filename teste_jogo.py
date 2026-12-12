@@ -1040,59 +1040,246 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(carregado.mochila["Cogumelo raro"], 3)
         self.assertNotIn("Erva rara", carregado.mochila)
 
-    def test_missao_especial_completa_por_prova_e_persiste_no_save(self):
+    def test_missao_especial_prova_item_e_combate(self):
+        from missoes_especiais import CATACUMBAS_DO_ECO, FAROL_APAGADO
+
         jogo = self.escapar()
         p = jogo.personagem
-        mundo = jogo.mundo
-        mundo.cidade.taverna()
-        self.escolher(jogo, "Missões especiais")
-        self.assertFalse(jogo.opcoes[0].habilitada)
-        p.ganhar_xp(sum(xp_proximo(n) for n in range(1, 8)))
-        p.atributos["AGI"] = 4
-        mundo.especiais.menu_guilda()
-        ouro, xp = p.ouro, p.xp
-        self.escolher(jogo, "O farol apagado")
+        p.ganhar_xp(sum(xp_proximo(n) for n in range(1, 9)))
+        p.atributos["INT"] = 5
+        especiais = jogo.mundo.especiais
+        especiais.iniciar(CATACUMBAS_DO_ECO)
         self.assertFalse(jogo.pode_salvar)
-        self.escolher(jogo, "Subir até o farol")
-        self.escolher(jogo, "Passar pela viga")
+        self.escolher(jogo, "Examinar as runas")
+        self.escolher(jogo, "Decifrar o mecanismo")
         jogo.sorteio.randint = lambda a, b: 20
         self.assertTrue(jogo.rolar_dado().passou)
-        self.escolher(jogo, "Concluir missão")
-        self.assertEqual((p.ouro, p.xp), (ouro + 12, xp + 80))
-        self.assertFalse(jogo.opcoes[0].habilitada)
-        mundo.especiais.concluir()
-        self.assertEqual((p.ouro, p.xp), (ouro + 12, xp + 80))
-        with TemporaryDirectory() as pasta:
-            saves = Salvamento(Path(pasta))
-            saves.salvar(1, jogo)
-            novo = saves.carregar(1)
-            self.assertIn("farol_apagado", novo.mundo.especiais.concluidas)
-            novo.mundo.especiais.menu_guilda()
-            self.assertFalse(novo.opcoes[0].habilitada)
+        self.assertEqual(especiais.cena, "camara_baixa")
+        especiais.abandonar()
 
-    def test_missao_especial_permite_recuo_combate_e_consumir_item(self):
-        jogo = self.escapar()
-        p = jogo.personagem
-        p.ganhar_xp(sum(xp_proximo(n) for n in range(1, 8)))
-        p.descansar()
-        especiais = jogo.mundo.especiais
-        especiais.menu_guilda()
-        self.escolher(jogo, "O farol apagado")
-        self.escolher(jogo, "Conversar com a vigia")
-        self.escolher(jogo, "Seguir pela entrada dos fundos")
-        self.escolher(jogo, "Enfrentar o lobo")
+        especiais.iniciar(FAROL_APAGADO)
+        especiais.entrar("escada")
+        self.escolher(jogo, "Investigar os latidos")
+        self.escolher(jogo, "Afastar o lobo")
         self.assertEqual(jogo.combate.inimigo.nome, "Lobo acuado")
         self.escolher(jogo, "Fugir")
         self.escolher(jogo, "Confirmar fuga")
         self.assertFalse(especiais.concluidas)
-        self.escolher(jogo, "O farol apagado")
-        self.escolher(jogo, "Subir até o farol")
+        especiais.iniciar(FAROL_APAGADO)
+        especiais.entrar("escada")
         p.mochila["Corda"] = 1
         especiais.menu_cena()
         self.escolher(jogo, "Subir com uma Corda")
+        self.assertTrue(jogo.rolar_dado().passou)
         self.assertEqual(p.mochila["Corda"], 0)
+        self.assertEqual(especiais.cena, "oficina")
+
+    def test_farol_chances_fixas_e_corda_gasta_ao_rolar(self):
+        from missoes_especiais import FAROL_APAGADO
+
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.maior_nivel = 8
+        especiais = jogo.mundo.especiais
+        especiais.iniciar(FAROL_APAGADO)
+        especiais.entrar("escada")
+        self.assertFalse(jogo.opcoes[0].habilitada)
+        p.atributos["AGI"] = 50
+        p.mochila["Corda"] = 1
+        especiais.menu_cena()
+        self.escolher(jogo, "Subir com uma Corda")
+        self.assertEqual(jogo.prova_pendente.alvo, 11)
+        jogo.cancelar_dado()
+        self.assertEqual(p.mochila["Corda"], 1)
+        self.escolher(jogo, "Subir com uma Corda")
+        jogo.sorteio.randint = lambda a, b: 10
+        self.assertFalse(jogo.rolar_dado().passou)
+        self.assertEqual(p.mochila["Corda"], 0)
+        self.assertEqual(especiais.cena, "queda")
+        self.escolher(jogo, "Olhar de onde")
+        self.assertEqual(especiais.cena, "lobo")
+        for dado, destino in ((14, "queda"), (15, "oficina")):
+            especiais.entrar("escada")
+            self.escolher(jogo, "Arriscar a viga")
+            jogo.sorteio.randint = lambda a, b: dado
+            self.assertEqual(jogo.prova_pendente.alvo, 15)
+            self.assertEqual(jogo.rolar_dado().passou, dado == 15)
+            self.assertEqual(especiais.cena, destino)
+
+    def test_farol_conduto_alerta_o_cao_e_torre_exige_facho(self):
+        from missoes_especiais import FAROL_APAGADO
+
+        jogo = self.escapar()
+        jogo.personagem.maior_nivel = 8
+        jogo.personagem.atributos["DES"] = 4
+        especiais = jogo.mundo.especiais
+        especiais.iniciar(FAROL_APAGADO)
+        self.escolher(jogo, "Ir direto até a rampa")
+        self.escolher(jogo, "Perguntar à vigia")
+        self.escolher(jogo, "Descer direto ao depósito")
+        self.escolher(jogo, "Entrar direto no conduto")
+        self.escolher(jogo, "Passar sem tocar")
+        jogo.sorteio.randint = lambda a, b: 1
+        self.assertFalse(jogo.rolar_dado().passou)
+        self.assertEqual(especiais.cena, "alerta_conduto")
+        self.escolher(jogo, "Enfrentar o cão de guarda")
+        self.assertEqual(jogo.combate.inimigo.nome, "Cão bravo da mata")
+
+        outro_jogo = self.escapar()
+        outro_jogo.personagem.maior_nivel = 8
+        outro = outro_jogo.mundo.especiais
+        outro.iniciar(FAROL_APAGADO)
+        outro.entrar("oficina")
+        self.assertFalse(outro_jogo.opcoes[-2].habilitada)
+        self.escolher(outro_jogo, "Ir à mesa de comando")
+        for comando in ("Liberar o ar", "Abrir o óleo", "Acender o pavio"):
+            self.escolher(outro_jogo, comando)
+        self.assertEqual(outro.cena, "torre")
+        self.escolher(outro_jogo, "Olhar os barcos")
+        self.assertFalse(outro_jogo.opcoes[0].habilitada)
+        self.escolher(outro_jogo, "Voltar à oficina")
+        self.assertTrue(outro_jogo.opcoes[-2].habilitada)
+
+    def test_cripta_tres_finais_e_retorno_pelas_provas(self):
+        from missoes_especiais import CRIPTA_ANTIGA
+
+        for final, dado in (("ideal", None), ("registro_salvo", 20), ("amargo", 1)):
+            with self.subTest(final=final):
+                jogo = self.escapar()
+                jogo.personagem.maior_nivel = 8
+                jogo.personagem.atributos["DES"] = 5
+                especiais = jogo.mundo.especiais
+                especiais.iniciar(CRIPTA_ANTIGA)
+                especiais.entrar("velas")
+                for comando in ("Acender Espera", "Acender Luto", "Acender Despedida"):
+                    self.escolher(jogo, comando)
+                self.escolher(jogo, "Ajudá-la a alcançar")
+                self.escolher(jogo, "Examinar a saída")
+                self.assertFalse(jogo.opcoes[0].habilitada)
+                if dado is None:
+                    self.escolher(jogo, "Voltar à sala dos papéis")
+                    self.escolher(jogo, "Voltar ao arquivo")
+                    self.escolher(jogo, "Ajudá-la a alcançar")
+                    self.escolher(jogo, "Examinar a saída")
+                    self.escolher(jogo, "Cruzar os nomes")
+                    self.escolher(jogo, "Subir com a zeladora")
+                    self.escolher(jogo, "Entregar a lista")
+                    self.escolher(jogo, "Acompanhar as famílias")
+                else:
+                    self.escolher(jogo, "Tentar puxar o livro")
+                    jogo.sorteio.randint = lambda a, b: dado
+                    jogo.rolar_dado()
+                    if dado == 20:
+                        self.escolher(jogo, "Sair pela grade")
+                    else:
+                        self.escolher(jogo, "Ajudar a zeladora")
+                        self.escolher(jogo, "Voltar à entrada")
+                self.assertEqual(especiais.cena, final)
+                self.escolher(jogo, "Concluir missão")
+                self.assertIn("a_cripta_esquecida", especiais.concluidas)
+
+    def test_puzzles_de_missoes_especiais_falham_e_reiniciam(self):
+        from missoes_especiais import MISSOES_ESPECIAIS
+
+        for missao in MISSOES_ESPECIAIS[:3]:
+            with self.subTest(missao=missao["id"]):
+                jogo = self.escapar()
+                p = jogo.personagem
+                p.maior_nivel = missao["nivel_minimo"]
+                especiais = jogo.mundo.especiais
+                especiais.iniciar(missao)
+                nome, puzzle = next(
+                    (nome, cena["puzzle"]) for nome, cena in missao["cenas"].items()
+                    if "puzzle" in cena
+                )
+                especiais.entrar(nome)
+                vida = p.vida
+                for comando in reversed(puzzle["ordem"]):
+                    self.escolher(jogo, comando)
+                self.assertEqual(especiais.cena, nome)
+                self.assertFalse(especiais.sequencia)
+                self.assertEqual(p.vida, vida - puzzle["dano"])
+                for comando in puzzle["ordem"]:
+                    self.escolher(jogo, comando)
+                self.assertEqual(especiais.cena, puzzle["destino"])
+                especiais.entrar(nome)
+                p.vida = 1
+                for comando in reversed(puzzle["ordem"]):
+                    self.escolher(jogo, comando)
+                self.assertIsNone(especiais.missao)
+                self.assertTrue(jogo.pode_salvar)
+
+    def test_missao_especial_recompensa_pendente_save_e_continuacao(self):
+        from missoes_especiais import FAROL_APAGADO, missao
+
+        jogo = self.escapar()
+        p = jogo.personagem
+        p.ganhar_xp(sum(xp_proximo(n) for n in range(1, 8)))
+        especiais = jogo.mundo.especiais
+        parte_2 = missao("O farol apagado", 8, "volta", {"volta": {"texto": "A volta."}},
+                         parte=2)
+        self.assertEqual(parte_2["id"], "o_farol_apagado_2")
+        especiais.iniciar(parte_2)
+        self.assertIsNone(especiais.missao)
+        p.mochila.clear()
+        p.mochila["Fibra"] = p.capacidade * 5
+        especiais.iniciar(FAROL_APAGADO)
+        especiais.entrar("ideal")
+        xp = p.xp
         self.escolher(jogo, "Concluir missão")
-        self.assertIn("farol_apagado", especiais.concluidas)
+        especiais.concluir()
+        self.assertEqual(p.xp, xp + 130)
+        self.assertEqual(especiais.pendentes["Seda lunar"], 1)
+        with TemporaryDirectory() as pasta:
+            saves = Salvamento(Path(pasta))
+            especiais.concluidas.add("cripta_antiga")
+            saves.salvar(1, jogo)
+            novo = saves.carregar(1)
+            especiais = novo.mundo.especiais
+            self.assertIn("o_farol_apagado", especiais.concluidas)
+            self.assertIn("a_cripta_esquecida", especiais.concluidas)
+            self.assertEqual(especiais.pendentes["Seda lunar"], 1)
+            novo.personagem.mochila.clear()
+            especiais.menu_guilda()
+            self.escolher(novo, "Resgatar recompensas")
+            self.assertEqual(novo.personagem.mochila["Seda lunar"], 1)
+            self.assertFalse(especiais.pendentes)
+            especiais.iniciar(parte_2)
+            self.assertEqual(especiais.cena, "volta")
+
+    def test_missoes_especiais_tem_tres_atos_e_finais_alcancaveis(self):
+        from heapq import heappop, heappush
+        from especiais import validar_missao
+        from missoes_especiais import MISSOES_ESPECIAIS
+
+        for missao in MISSOES_ESPECIAIS:
+            with self.subTest(missao=missao["id"]):
+                validar_missao(missao)
+                cenas = missao["cenas"]
+                fila = [(0, missao["inicio"])]
+                distancias = {}
+                while fila:
+                    passos, nome = heappop(fila)
+                    if nome in distancias:
+                        continue
+                    distancias[nome] = passos
+                    cena = cenas[nome]
+                    for _, destino, *extras in cena.get("escolhas", ()):
+                        heappush(fila, (passos + 1, destino))
+                        if extras and "falha" in extras[0]:
+                            heappush(fila, (passos + 1, extras[0]["falha"]))
+                    if puzzle := cena.get("puzzle"):
+                        heappush(fila, (passos + len(puzzle["ordem"]), puzzle["destino"]))
+                self.assertEqual(set(distancias), set(cenas))
+                self.assertEqual(sum("ato" in cena for cena in cenas.values()), 3)
+                finais = {nome for nome, cena in cenas.items() if "recompensa" in cena}
+                if missao["id"] == "o_farol_apagado":
+                    self.assertEqual(finais, {"ideal", "amargo", "saque_recuperado"})
+                elif missao["id"] == "a_cripta_esquecida":
+                    self.assertEqual(finais, {"ideal", "amargo", "registro_salvo"})
+                else:
+                    self.assertEqual(finais, {"ideal", "amargo"})
+                    self.assertGreaterEqual(min(distancias[nome] for nome in finais), 20)
 
     def test_missao_especial_valida_destino_inexistente(self):
         from copy import deepcopy

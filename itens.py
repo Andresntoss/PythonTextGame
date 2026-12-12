@@ -17,6 +17,7 @@ class Item:
     bonus: int = 0
     magico: bool = False
     raridade: str = "Comum"
+    compravel: bool = True
 
 
 ITENS = {
@@ -31,6 +32,9 @@ ITENS = {
     "Maça": Item("arma", 22, dano="Contundente", golpe="Ataque forte", bonus=20),
     "Gibão acolchoado": Item("armadura", 16, armadura="Pano"),
     "Colete de couro": Item("armadura", 20, armadura="Couro"),
+    "Colete do Batedor": Item(
+        "armadura", 20, armadura="Couro", raridade="Raro", compravel=False
+    ),
     "Peitoral de placa": Item("armadura", 30, armadura="Placa"),
     "Jaqueta comum": Item("roupa", 4),
     "Corda": Item("consumível", 6, pilha=5),

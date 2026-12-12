@@ -74,8 +74,9 @@ class PainelDado(ttk.LabelFrame):
         figura = self.faces.get(valor)
         self.imagem.config(image=figura or "", text="" if figura else f"d20 · {valor}")
         if prova:
+            atributo = f"{prova.atributo} {prova.valor} · " if prova.atributo else ""
             self.situacao.config(text=(
-                f"{prova.acao}\n{prova.atributo} {prova.valor} · "
+                f"{prova.acao}\n{atributo}"
                 f"Alvo {prova.alvo}+ · {chance_prova(prova.alvo)}%"
             ))
             self.resultado.config(text="")

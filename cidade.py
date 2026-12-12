@@ -126,7 +126,9 @@ class Cidade:
                 continue
             if vendendo and self.p.mochila[nome] > 0:
                 valor = max(1, item.preco // 2)
-            elif not vendendo and (equipamento or item.categoria == "consumível"):
+            elif not vendendo and item.compravel and (
+                equipamento or item.categoria == "consumível"
+            ):
                 valor = item.preco
             else:
                 continue

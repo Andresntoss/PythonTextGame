@@ -13,8 +13,9 @@ from balanceamento import (
 from calendario import Calendario
 from estalo import VITORIAS_ANTES_TRAPACA
 from guilda import CATALOGO, LIMITE_QUADRO
-from itens import dados_item, espacos_ocupados
+from itens import ITENS, dados_item, espacos_ocupados
 from jogo import Jogo
+from missoes_especiais import IDS_ANTIGOS
 from personagem import Personagem, validar_nome
 from refino import validar_pedido
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
@@ -96,6 +97,7 @@ class Salvamento:
         return {
             "versao": VERSAO, "personagem": ficha, "local": jogo.local,
             "viu_brasao": jogo.prologo.viu_brasao,
+            "recompensas_especiais_pendentes": dict(mundo.especiais.pendentes),
             "missoes_especiais_concluidas": sorted(mundo.especiais.concluidas),
             "capitulo": jogo.capitulo.concluidos, "provas": jogo.capitulo.provas,
             "musicas": sorted(jogo.musicas), "trilha": jogo.trilha_esconderijo,
@@ -178,7 +180,15 @@ class Salvamento:
         if local not in LOCAIS:
             raise ValueError("Local desconhecido.")
         mundo = jogo.mundo
-        mundo.especiais.concluidas = conjunto_textos(dados.get("missoes_especiais_concluidas", []))
+        concluidas = conjunto_textos(dados.get("missoes_especiais_concluidas", []))
+        mundo.especiais.concluidas = {IDS_ANTIGOS.get(id, id) for id in concluidas}
+        pendentes = dados.get("recompensas_especiais_pendentes", {})
+        if not isinstance(pendentes, dict) or any(
+            item not in ITENS or type(qtd) is not int or qtd <= 0
+            for item, qtd in pendentes.items()
+        ):
+            raise ValueError("Recompensas especiais inválidas.")
+        mundo.especiais.pendentes = Counter(pendentes)
         jogo.capitulo.concluidos = inteiro(dados, "capitulo", 0, 3)
         provas = dados["provas"]
         if type(provas) is not bool or (provas and jogo.capitulo.concluidos != 2):

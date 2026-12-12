@@ -1,5 +1,6 @@
 """Executa missões especiais declaradas em missoes_especiais.py."""
 
+from collections import Counter
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -8,6 +9,7 @@ from conteudo import ACOES_ATRIBUTO, REGIOES
 from inimigos import adversario_regional
 from itens import ITENS
 from missoes_especiais import MISSOES_ESPECIAIS
+from missoes_especiais import parte_anterior
 from rolagens import Prova
 
 if TYPE_CHECKING:
@@ -20,14 +22,33 @@ def validar_missao(missao: dict) -> None:
     if missao["inicio"] not in cenas:
         raise ValueError(f'Cena inicial inexistente: {missao["inicio"]}.')
     for nome, cena in cenas.items():
+        puzzle = cena.get("puzzle")
+        if puzzle:
+            comandos = puzzle["comandos"]
+            if (
+                len(comandos) < 2 or len(set(comandos)) != len(comandos)
+                or Counter(comandos) != Counter(puzzle["ordem"])
+                or puzzle["destino"] not in cenas or puzzle["dano"] <= 0
+            ):
+                raise ValueError(f'Cena "{nome}": puzzle inválido.')
+        for item, quantidade in cena.get("recompensa", {}).get("itens", {}).items():
+            if item not in ITENS or type(quantidade) is not int or quantidade <= 0:
+                raise ValueError(f'Cena "{nome}": recompensa inválida.')
         for texto, destino, *extras in cena.get("escolhas", ()):
             if destino not in cenas:
                 raise ValueError(f'Cena "{nome}", escolha "{texto}": destino "{destino}" inexistente.')
             regra = extras[0] if extras else {}
+            if any(pista not in cenas for pista in regra.get("exige", ())):
+                raise ValueError(f'Cena "{nome}": pista inexistente.')
             if "prova" in regra:
                 atributo, minimo, base = regra["prova"]
                 if atributo not in ACOES_ATRIBUTO or minimo < 1 or not 5 <= base <= 20:
                     raise ValueError(f'Cena "{nome}": atributo, mínimo ou alvo de d20 inválido.')
+            if "alvo_fixo" in regra:
+                alvo = regra["alvo_fixo"]
+                if "prova" in regra or type(alvo) is not int or not 1 <= alvo <= 20:
+                    raise ValueError(f'Cena "{nome}": alvo fixo de d20 inválido.')
+            if "prova" in regra or "alvo_fixo" in regra:
                 if regra.get("falha") not in cenas:
                     raise ValueError(f'Cena "{nome}": a prova precisa de um destino de falha válido.')
             if "item" in regra and regra["item"] not in ITENS:
@@ -46,20 +67,33 @@ class Especiais:
         self.missao: dict | None = None
         self.cena = ""
         self.concluidas: set[str] = set()
+        self.pendentes: Counter[str] = Counter()
+        self.visitadas: set[str] = set()
+        self.sequencia: list[str] = []
 
     def menu_guilda(self) -> None:
         opcoes = []
         for missao in MISSOES_ESPECIAIS:
             feita = missao["id"] in self.concluidas
             nivel = missao["nivel_minimo"]
-            liberada = not feita and self.jogo.personagem.maior_nivel >= nivel
-            detalhe = "Concluída" if feita else f"Nível {nivel}+"
+            anterior = parte_anterior(missao["id"])
+            falta_anterior = anterior is not None and anterior not in self.concluidas
+            liberada = not feita and not falta_anterior and self.jogo.personagem.maior_nivel >= nivel
+            detalhe = f"Nível {nivel}+"
+            if feita:
+                detalhe = "Concluída"
+            elif falta_anterior:
+                detalhe = "Conclua a parte anterior"
             opcoes.append((missao["titulo"], partial(self.iniciar, missao), liberada, detalhe))
+        if self.pendentes:
+            opcoes.append(("Resgatar recompensas guardadas", self.resgatar))
         self.jogo.menu(*opcoes, ("Voltar à Taverna", self.jogo.mundo.cidade.taverna))
 
     def iniciar(self, missao: dict) -> None:
+        anterior = parte_anterior(missao["id"])
         if (
-            not self.jogo.pode_salvar or missao["id"] in self.concluidas
+            not self.jogo.pode_salvar
+            or (anterior is not None and anterior not in self.concluidas) or missao["id"] in self.concluidas
             or self.jogo.personagem.maior_nivel < missao["nivel_minimo"]
         ):
             return
@@ -68,6 +102,7 @@ class Especiais:
         except (ValueError, KeyError, TypeError) as erro:
             self.jogo.narrar(f'Missão "{missao["titulo"]}" inválida. {erro}', "aviso")
             return
+        self.visitadas.clear()
         self.missao = missao
         self.jogo.narrar(missao["titulo"], "local")
         self.entrar(missao["inicio"])
@@ -76,7 +111,12 @@ class Especiais:
         if self.missao is None:
             return
         self.cena = nome
-        self.jogo.narrar(self.missao["cenas"][nome]["texto"])
+        self.sequencia.clear()
+        cena = self.missao["cenas"][nome]
+        if "ato" in cena and nome not in self.visitadas:
+            self.jogo.narrar(cena["ato"], "local")
+        self.visitadas.add(nome)
+        self.jogo.narrar(cena["texto"])
         self.menu_cena()
 
     def menu_cena(self) -> None:
@@ -84,29 +124,73 @@ class Especiais:
             return
         cena = self.missao["cenas"][self.cena]
         opcoes = [self.opcao(*escolha) for escolha in cena.get("escolhas", ())]
+        if "puzzle" in cena:
+            for comando in cena["puzzle"]["comandos"]:
+                opcoes.append((comando, partial(self.escolher_comando, comando),
+                               comando not in self.sequencia))
         if "recompensa" in cena:
             opcoes.append(("Concluir missão", self.concluir))
         self.jogo.menu(*opcoes, ("Abandonar missão", self.confirmar_abandono))
 
+    def escolher_comando(self, comando: str) -> None:
+        """Resolve a sequência inteira e mantém a cena em caso de erro."""
+        if self.missao is None:
+            return
+        puzzle = self.missao["cenas"][self.cena].get("puzzle")
+        if not puzzle or comando not in puzzle["comandos"] or comando in self.sequencia:
+            return
+        self.sequencia.append(comando)
+        self.jogo.narrar(" → ".join(self.sequencia))
+        if len(self.sequencia) < len(puzzle["ordem"]):
+            self.menu_cena()
+            return
+        if tuple(self.sequencia) == puzzle["ordem"]:
+            self.entrar(puzzle["destino"])
+            return
+        self.sequencia.clear()
+        personagem = self.jogo.personagem
+        dano = personagem.sofrer_dano(puzzle["dano"])
+        self.jogo.narrar(f"A ordem falhou. Você perde {dano} PV. O mecanismo volta ao início.", "dano")
+        if personagem.vida == 0:
+            self.derrota()
+        else:
+            self.menu_cena()
+
     def opcao(self, texto: str, destino: str, regra: dict | None = None) -> tuple:
         regra = regra or {}
         personagem = self.jogo.personagem
-        if "prova" in regra:
-            atributo, minimo, base = regra["prova"]
-            valor = personagem.atributos[atributo]
-            alvo = alvo_prova(valor, minimo, base)
-            detalhe = f"{chance_prova(alvo)}%" if alvo is not None else f"Requer {atributo} {minimo}"
-            if alvo is not None:
-                prova = Prova(texto, atributo, valor, alvo, partial(self.entrar, destino),
-                              partial(self.entrar, regra["falha"]))
-                return texto, partial(self.jogo.solicitar_dado, prova), True, detalhe
-            return texto, partial(self.entrar, destino), False, detalhe
+        if not self.visitadas.issuperset(regra.get("exige", ())):
+            return texto, partial(self.entrar, destino), False, "Faltam pistas"
+        if "prova" in regra or "alvo_fixo" in regra:
+            return self.opcao_prova(texto, destino, regra)
         if "item" in regra:
             item = regra["item"]
             return texto, partial(self.usar_item, item, destino), personagem.mochila[item] > 0, f"Consome 1 {item}"
         if "combate" in regra:
             return texto, partial(self.combater, regra["combate"], destino)
         return texto, partial(self.entrar, destino)
+
+    def opcao_prova(self, texto: str, destino: str, regra: dict) -> tuple:
+        personagem = self.jogo.personagem
+        atributo, valor = None, 0
+        alvo = regra.get("alvo_fixo")
+        if "prova" in regra:
+            atributo, minimo, base = regra["prova"]
+            valor = personagem.atributos[atributo]
+            alvo = alvo_prova(valor, minimo, base)
+            if alvo is None:
+                return texto, partial(self.entrar, destino), False, f"Requer {atributo} {minimo}"
+
+        item = regra.get("item")
+        if item and personagem.mochila[item] <= 0:
+            return texto, partial(self.entrar, destino), False, f"Requer 1 {item}"
+        resolver = partial(self.usar_item, item) if item else self.entrar
+        prova = Prova(texto, atributo, valor, alvo, partial(resolver, destino),
+                      partial(resolver, regra["falha"]))
+        detalhe = f"{chance_prova(alvo)}%"
+        if item:
+            detalhe += f" · Consome 1 {item}"
+        return texto, partial(self.jogo.solicitar_dado, prova), True, detalhe
 
     def usar_item(self, item: str, destino: str) -> None:
         mochila = self.jogo.personagem.mochila
@@ -141,5 +225,31 @@ class Especiais:
         self.missao = None
         self.jogo.personagem.ouro += ouro
         self.jogo.ganhar_xp(xp)
-        self.jogo.narrar(f"Missão concluída. +{ouro} ouro · +{xp} XP.", "ganho")
+        ganhos = f"+{ouro} ouro · +{xp} XP" if ouro else f"+{xp} XP"
+        self.jogo.narrar(f"Missão concluída. {ganhos}.", "ganho")
+        self.pendentes.update(recompensa.get("itens", {}))
+        for item in recompensa.get("itens", {}):
+            self.entregar(item)
+            if self.pendentes[item]:
+                self.jogo.narrar(f"A Guilda guarda {item} ×{self.pendentes[item]} para você.", "aviso")
+        self.menu_guilda()
+
+
+    def entregar(self, item: str) -> None:
+        personagem = self.jogo.personagem
+        recebidos = 0
+        while self.pendentes[item] > 0 and personagem.pode_carregar(item):
+            personagem.mochila[item] += 1
+            self.pendentes[item] -= 1
+            recebidos += 1
+        if not self.pendentes[item]:
+            del self.pendentes[item]
+        if recebidos:
+            self.jogo.narrar(f"Você recebeu {item} ×{recebidos}.", "ganho")
+
+    def resgatar(self) -> None:
+        for item in list(self.pendentes):
+            self.entregar(item)
+        if self.pendentes:
+            self.jogo.narrar("Libere espaço na mochila para levar os itens restantes.", "aviso")
         self.menu_guilda()

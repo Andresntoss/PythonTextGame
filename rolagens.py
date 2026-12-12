@@ -7,7 +7,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Prova:
     acao: str
-    atributo: str
+    atributo: str | None
     valor: int
     alvo: int
     sucesso: Callable[[], None]
