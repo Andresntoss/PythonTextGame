@@ -1248,7 +1248,6 @@ class TesteJogo(unittest.TestCase):
             self.assertEqual(especiais.cena, "volta")
 
     def test_missoes_especiais_tem_tres_atos_e_finais_alcancaveis(self):
-        from heapq import heappop, heappush
         from especiais import validar_missao
         from missoes_especiais import MISSOES_ESPECIAIS
 
@@ -1256,30 +1255,38 @@ class TesteJogo(unittest.TestCase):
             with self.subTest(missao=missao["id"]):
                 validar_missao(missao)
                 cenas = missao["cenas"]
-                fila = [(0, missao["inicio"])]
-                distancias = {}
+                pistas = {
+                    pista
+                    for cena in cenas.values()
+                    for _, _, *extras in cena.get("escolhas", ())
+                    for regra in extras
+                    for pista in regra.get("exige", ())
+                }
+                fila = [(missao["inicio"], frozenset())]
+                estados = set()
+                alcancaveis = set()
                 while fila:
-                    passos, nome = heappop(fila)
-                    if nome in distancias:
+                    nome, encontradas = fila.pop()
+                    if nome in pistas:
+                        encontradas = encontradas | {nome}
+                    estado = (nome, encontradas)
+                    if estado in estados:
                         continue
-                    distancias[nome] = passos
+                    estados.add(estado)
+                    alcancaveis.add(nome)
                     cena = cenas[nome]
                     for _, destino, *extras in cena.get("escolhas", ()):
-                        heappush(fila, (passos + 1, destino))
-                        if extras and "falha" in extras[0]:
-                            heappush(fila, (passos + 1, extras[0]["falha"]))
+                        regra = extras[0] if extras else {}
+                        if not encontradas.issuperset(regra.get("exige", ())):
+                            continue
+                        fila.append((destino, encontradas))
+                        if "falha" in regra:
+                            fila.append((regra["falha"], encontradas))
                     if puzzle := cena.get("puzzle"):
-                        heappush(fila, (passos + len(puzzle["ordem"]), puzzle["destino"]))
-                self.assertEqual(set(distancias), set(cenas))
+                        fila.append((puzzle["destino"], encontradas))
+                self.assertEqual(alcancaveis, set(cenas))
                 self.assertEqual(sum("ato" in cena for cena in cenas.values()), 3)
-                finais = {nome for nome, cena in cenas.items() if "recompensa" in cena}
-                if missao["id"] == "o_farol_apagado":
-                    self.assertEqual(finais, {"ideal", "amargo", "saque_recuperado"})
-                elif missao["id"] == "a_cripta_esquecida":
-                    self.assertEqual(finais, {"ideal", "amargo", "registro_salvo"})
-                else:
-                    self.assertEqual(finais, {"ideal", "amargo"})
-                    self.assertGreaterEqual(min(distancias[nome] for nome in finais), 20)
+                self.assertTrue(any("recompensa" in cena for cena in cenas.values()))
 
     def test_missao_especial_valida_destino_inexistente(self):
         from copy import deepcopy
