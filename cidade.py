@@ -202,8 +202,14 @@ class Cidade:
         self.jogo.menu(*opcoes, ("Voltar", voltar))
 
     def negociar(self, nome: str, valor: int, equipamento: bool, venda: bool) -> None:
+        if valor <= 0 or (venda and self.p.mochila[nome] <= 0):
+            self.jogo.narrar("Esta oferta não está mais disponível.", "aviso")
+            self.loja(equipamento, venda)
+            return
         if venda:
             self.p.mochila[nome] -= 1
+            if not self.p.mochila[nome]:
+                del self.p.mochila[nome]
             self.p.ouro += valor
             self.jogo.som("venda")
             self.jogo.narrar(f"Você vende {nome} por {valor} ouro.")
@@ -278,6 +284,11 @@ class Cidade:
         self.jogo.menu(*opcoes, ("Voltar", self.abrir))
 
     def transferir(self, valor: int, deposito: bool) -> None:
+        disponivel = self.p.ouro if deposito else self.p.banco
+        if not 0 < valor <= disponivel:
+            self.jogo.narrar("Valor inválido ou saldo insuficiente.", "aviso")
+            self.banco()
+            return
         saldo = valor if deposito else -valor
         self.p.ouro -= saldo
         self.p.banco += saldo
@@ -325,10 +336,14 @@ class Cidade:
             "O bardo já tocou nesta semana" if semana == self.ultima_semana_bardo
             else f"Pagar {PRECO_BARDO} ouro ao bardo"
         )
-        self.jogo.menu(*opcoes, *self.jogo.capitulo.opcoes_guilda(),
-                       ("Missões especiais", self.jogo.mundo.especiais.menu_guilda),
-                       ("Conversar", self.conversar_guilda),
-                       (rotulo, self.bardo, disponivel), ("Voltar", self.abrir))
+        self.jogo.menu(
+            (rotulo, self.bardo, disponivel),
+            *opcoes,
+            *self.jogo.capitulo.opcoes_guilda(),
+            ("Missões especiais", self.jogo.mundo.especiais.menu_guilda),
+            ("Conversar", self.conversar_guilda),
+            ("Voltar", self.abrir),
+        )
 
     def bardo(self) -> None:
         semana = self.jogo.mundo.calendario.semanas

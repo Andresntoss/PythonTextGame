@@ -111,6 +111,8 @@ class Janela:
             lambda evento: self.rolagem_acoes.itemconfig(janela_acoes, width=evento.width),
         )
         self.acoes.bind("<Configure>", self.ajustar_rolagem)
+        for evento in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.raiz.bind(evento, self.rolar_opcoes, add="+")
         ttk.Label(terminal, text="Clique ou digite o número e pressione Enter").pack(
             anchor="w"
         )
@@ -219,6 +221,23 @@ class Janela:
 
     def ajustar_rolagem(self, _evento: tk.Event) -> None:
         self.rolagem_acoes.config(scrollregion=self.rolagem_acoes.bbox("all"))
+
+    def rolar_opcoes(self, evento: tk.Event) -> str | None:
+        alvo = self.raiz.winfo_containing(evento.x_root, evento.y_root)
+        while alvo is not None and alvo is not self.rolagem_acoes:
+            alvo = alvo.master
+        if alvo is None:
+            return None
+        if evento.num in (4, 5):
+            passos = -1 if evento.num == 4 else 1
+        elif evento.delta:
+            passos = max(1, abs(evento.delta) // 120)
+            if evento.delta > 0:
+                passos = -passos
+        else:
+            return None
+        self.rolagem_acoes.yview_scroll(passos, "units")
+        return "break"
 
     def enviar(self, _evento: tk.Event) -> None:
         self.escolher(self.entrada.get().strip())

@@ -1,6 +1,6 @@
 """Resolve rodadas com estamina compartilhada e Fúria exclusiva do jogador."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from random import Random
 
 from balanceamento import (
@@ -56,7 +56,7 @@ class Combate:
         self.efeitos_encerrados: list[str] = []
         self.acao_prevista = self.escolher_inimigo()
         self.acao_jogador_pendente: str | None = None
-        self.passos_adversario: Iterator[tuple[str, bool]] | None = None
+        self.passos_adversario: Generator[tuple[str, bool], None, None] | None = None
         self.dado_inimigo_exibido = False
 
     @property
@@ -106,7 +106,7 @@ class Combate:
         mensagens.extend(self.aplicar_veneno())
         if not self.inimigo.vida:
             return mensagens
-        mensagens.extend(self.executar(self.jogador, self.inimigo, acao, self.acao_prevista))
+        mensagens.extend(self._executar(self.jogador, self.inimigo, acao, self.acao_prevista))
         if self.inimigo.vida:
             if self.veu:
                 turno = self.turno_efeito("Véu", self.veu)
@@ -134,7 +134,7 @@ class Combate:
             self.passos_adversario = self.passos_acao(
                 self.inimigo, self.jogador, self.acao_prevista, acao,
             )
-        mensagem, ultimo = next(self.passos_adversario)
+        mensagem, ultimo = next(self.passos_adversario, ("", True))
         if ultimo:
             self.passos_adversario.close()
             self.passos_adversario = None
@@ -169,14 +169,14 @@ class Combate:
         percentual = arma.percentual_dano_final if arma else 100
         return max(1, (dano * percentual + 50) // 100)
 
-    def executar(
+    def _executar(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
     ) -> list[str]:
         return [mensagem for mensagem, _ in self.passos_acao(ator, alvo, acao, resposta)]
 
     def passos_acao(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
-    ) -> Iterator[tuple[str, bool]]:
+    ) -> Generator[tuple[str, bool], None, None]:
         """Produz mensagens e aplica seus efeitos na ordem em que são exibidos."""
         if ator.caido:
             ator.caido = False
@@ -221,7 +221,7 @@ class Combate:
 
     def passos_ataque(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str,
-    ) -> Iterator[tuple[str, bool]]:
+    ) -> Generator[tuple[str, bool], None, None]:
         if acao == "Golpe especial":
             self.jogador.furia = 0
         dado = self.sorteio.randint(1, 20)

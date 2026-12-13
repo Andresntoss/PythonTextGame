@@ -185,6 +185,9 @@ class Mundo:
     def pegar(
         self, item: str, continuar: Callable[[], None], saque: Counter[str] | None
     ) -> None:
+        if not self.p.pode_carregar(item, saque):
+            self.menu_achado(item, continuar, saque)
+            return
         destino = self.p.mochila if saque is None else saque
         destino[item] += 1
         self.finalizar_achado(continuar)
@@ -194,6 +197,9 @@ class Mundo:
         continuar()
 
     def concluir_expedicao(self, expedicao: Expedicao) -> None:
+        if self.expedicao is not expedicao:
+            return
+        self.expedicao = None
         p = self.p
         p.mochila.update(+expedicao.saques)
         self.jogo.narrar(f"Expedição concluída. Saque confirmado e {expedicao.xp} XP.", "ganho")
@@ -204,7 +210,6 @@ class Mundo:
         self.jogo.som("expedicao")
         p.trofeus.add(expedicao.titulo)
         regiao = expedicao.regiao
-        self.expedicao = None
         if self.jogo.sorteio.random() < CHANCE_MATERIAL_RARO:
             self.oferecer_achado(
                 self.jogo.sorteio.choice(MATERIAIS_RAROS),
