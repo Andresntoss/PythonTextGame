@@ -1,0 +1,132 @@
+diff --git a/balanceamento.py b/balanceamento.py
+index 52e8158..fd48adc 100644
+--- a/balanceamento.py
++++ b/balanceamento.py
+@@ -76,9 +76,9 @@ def perda_xp(nivel: int) -> int:
+     return (xp_proximo(max(1, nivel - 1)) * taxa + 500) // 1000
+ 
+ CHANCE_MATERIAL_RARO = 0.20
+-DANO_FALHA_EVENTO = 15
+-DANO_DESVIO_MINIMO = 6
+-DANO_DESVIO_MAXIMO = 13
++PERCENTUAL_FALHA_EVENTO = 11
++PERCENTUAL_DESVIO_MINIMO = 4
++PERCENTUAL_DESVIO_MAXIMO = 9
+ CHANCE_BANDAGEM_POR_MIL = 50
+ CHANCES_REFINO = (100, 100, 100, 90, 75, 50, 35, 30, 25, 15)
+ UNIDADES_REFINO = 5
+@@ -87,6 +87,11 @@ AGILIDADE_ABERTURA = 4
+ XP_CONTRATO_POR_NIVEL = 45
+ 
+ 
++def dano_provacao(vida_maxima: int, percentual: int) -> int:
++    """Converte o perigo da travessia em PV, arredondando ao inteiro mais próximo."""
++    return max(1, (vida_maxima * percentual + 50) // 100)
++
++
+ def dificuldade_evento(nivel: int) -> int:
+     return 3 + (nivel - 1) // 3
+ 
+diff --git a/expedicao.py b/expedicao.py
+index 0ec5173..463a886 100644
+--- a/expedicao.py
++++ b/expedicao.py
+@@ -5,9 +5,9 @@ from functools import partial
+ from typing import TYPE_CHECKING
+ 
+ from balanceamento import (
+-    CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, DANO_DESVIO_MAXIMO,
+-    DANO_DESVIO_MINIMO, DANO_FALHA_EVENTO,
+-    alvo_prova, chance_prova, minimo_prova, xp_encontro,
++    CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, PERCENTUAL_DESVIO_MAXIMO,
++    PERCENTUAL_DESVIO_MINIMO, PERCENTUAL_FALHA_EVENTO,
++    alvo_prova, chance_prova, dano_provacao, minimo_prova, xp_encontro,
+ )
+ from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
+ from consumiveis import Curas, PocoesMana
+@@ -91,15 +91,17 @@ class Expedicao:
+ 
+         minimo, alvo = self.prova()
+         valor = self.jogo.personagem.atributos[evento.atributo]
++        dano_falha = self.dano_provacao(PERCENTUAL_FALHA_EVENTO)
+         detalhe = (
+             f"{evento.atributo} {valor} de {minimo} · Chance {chance_prova(alvo)}% "
+-            f"· Falha −{DANO_FALHA_EVENTO} PV"
++            f"· Falha −{dano_falha} PV ({PERCENTUAL_FALHA_EVENTO}%)"
+             if alvo is not None else f"Requer {evento.atributo} {minimo - 1} · você tem {valor}"
+         )
+-        rotulo_desvio, dano_desvio = self.desvio_da_etapa()
++        rotulo_desvio, percentual_desvio = self.desvio_da_etapa()
++        dano_desvio = self.dano_provacao(percentual_desvio)
+         opcoes = [
+             (ACOES_ATRIBUTO[evento.atributo], self.testar_atributo, alvo is not None, detalhe),
+-            (rotulo_desvio, self.desviar, True, f"−{dano_desvio} PV garantidos"),
++            (rotulo_desvio, self.desviar, True, f"−{dano_desvio} PV ({percentual_desvio}%) garantidos"),
+         ]
+         if evento.enigma and not self.tentou_enigma:
+             opcoes[0:0] = [
+@@ -196,7 +198,8 @@ class Expedicao:
+ 
+     def falhar_provacao(self) -> None:
+         self.vencer_com_dano(
+-            DANO_FALHA_EVENTO, "Você atravessa, mas o terreno cobra seu preço."
++            self.dano_provacao(PERCENTUAL_FALHA_EVENTO),
++            "Você atravessa, mas o terreno cobra seu preço.",
+         )
+ 
+     def desvio_da_etapa(self) -> tuple[str, int]:
+@@ -205,13 +208,17 @@ class Expedicao:
+             anterior = self.desvios.get(self.etapa - 1, ("", 0))[0]
+             frases = [frase for frase in DESVIOS if frase != anterior]
+             self.desvios[self.etapa] = (
+-                sorteio.choice(frases), sorteio.randint(DANO_DESVIO_MINIMO, DANO_DESVIO_MAXIMO),
++                sorteio.choice(frases),
++                sorteio.randint(PERCENTUAL_DESVIO_MINIMO, PERCENTUAL_DESVIO_MAXIMO),
+             )
+         return self.desvios[self.etapa]
+ 
+     def desviar(self) -> None:
+-        _, dano = self.desvio_da_etapa()
+-        self.vencer_com_dano(dano, "O desvio cobra seu preço.")
++        _, percentual = self.desvio_da_etapa()
++        self.vencer_com_dano(self.dano_provacao(percentual), "O desvio cobra seu preço.")
++
++    def dano_provacao(self, percentual: int) -> int:
++        return dano_provacao(self.jogo.personagem.vida_maxima, percentual)
+ 
+     def vencer_com_dano(self, dano: int, texto: str) -> None:
+         p = self.jogo.personagem
+diff --git a/teste_jogo.py b/teste_jogo.py
+index beeb260..759d0ef 100644
+--- a/teste_jogo.py
++++ b/teste_jogo.py
+@@ -1101,11 +1101,16 @@ class TesteJogo(unittest.TestCase):
+         expedicao.nivel = 11
+         p.atributos["AGI"] = 5
+         self.assertEqual(chance_prova(expedicao.prova()[1]), 35)
+-        rotulo, dano = expedicao.desvio_da_etapa()
+-        self.assertTrue(6 <= dano <= 13)
++        rotulo, percentual = expedicao.desvio_da_etapa()
++        self.assertTrue(4 <= percentual <= 9)
++        self.assertEqual(expedicao.dano_provacao(11), 15)
++        p.vida_maxima = 420
++        self.assertEqual(expedicao.dano_provacao(11), 46)
+         expedicao.menu_evento()
++        self.assertTrue(any("Falha −46 PV (11%)" in opcao.detalhe for opcao in jogo.opcoes))
+         expedicao.menu_evento()
+-        self.assertEqual(expedicao.desvio_da_etapa(), (rotulo, dano))
++        expedicao.menu_evento()
++        self.assertEqual(expedicao.desvio_da_etapa(), (rotulo, percentual))
+         p.arma = "Tocha"
+         expedicao.menu_evento()
+         self.escolher(jogo, "Iluminar a fenda")
+@@ -1114,6 +1119,9 @@ class TesteJogo(unittest.TestCase):
+         self.assertEqual(chance_prova(expedicao.prova()[1]), 15)
+         p.atributos["AGI"] = 4
+         self.assertIsNone(expedicao.prova()[1])
++        vida = p.vida
++        expedicao.falhar_provacao()
++        self.assertEqual(p.vida, vida - 46)
+ 
+     def test_quadro_mensal_preserva_sorteio_e_contrato_ativo(self):
+         jogo = self.escapar()

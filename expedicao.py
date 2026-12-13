@@ -5,9 +5,9 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, DANO_DESVIO_MAXIMO,
-    DANO_DESVIO_MINIMO, DANO_FALHA_EVENTO,
-    alvo_prova, chance_prova, minimo_prova, xp_encontro,
+    CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, PERCENTUAL_DESVIO_MAXIMO,
+    PERCENTUAL_DESVIO_MINIMO, PERCENTUAL_FALHA_EVENTO,
+    alvo_prova, chance_prova, dano_provacao, minimo_prova, xp_encontro,
 )
 from conteudo import ACOES_ATRIBUTO, EXTENSOES, Contrato, Evento, Situacao
 from consumiveis import Curas, PocoesMana
@@ -91,15 +91,17 @@ class Expedicao:
 
         minimo, alvo = self.prova()
         valor = self.jogo.personagem.atributos[evento.atributo]
+        dano_falha = self.dano_provacao(PERCENTUAL_FALHA_EVENTO)
         detalhe = (
             f"{evento.atributo} {valor} de {minimo} · Chance {chance_prova(alvo)}% "
-            f"· Falha −{DANO_FALHA_EVENTO} PV"
+            f"· Falha −{dano_falha} PV ({PERCENTUAL_FALHA_EVENTO}%)"
             if alvo is not None else f"Requer {evento.atributo} {minimo - 1} · você tem {valor}"
         )
-        rotulo_desvio, dano_desvio = self.desvio_da_etapa()
+        rotulo_desvio, percentual_desvio = self.desvio_da_etapa()
+        dano_desvio = self.dano_provacao(percentual_desvio)
         opcoes = [
             (ACOES_ATRIBUTO[evento.atributo], self.testar_atributo, alvo is not None, detalhe),
-            (rotulo_desvio, self.desviar, True, f"−{dano_desvio} PV garantidos"),
+            (rotulo_desvio, self.desviar, True, f"−{dano_desvio} PV ({percentual_desvio}%) garantidos"),
         ]
         if evento.enigma and not self.tentou_enigma:
             opcoes[0:0] = [
@@ -196,7 +198,8 @@ class Expedicao:
 
     def falhar_provacao(self) -> None:
         self.vencer_com_dano(
-            DANO_FALHA_EVENTO, "Você atravessa, mas o terreno cobra seu preço."
+            self.dano_provacao(PERCENTUAL_FALHA_EVENTO),
+            "Você atravessa, mas o terreno cobra seu preço.",
         )
 
     def desvio_da_etapa(self) -> tuple[str, int]:
@@ -205,13 +208,17 @@ class Expedicao:
             anterior = self.desvios.get(self.etapa - 1, ("", 0))[0]
             frases = [frase for frase in DESVIOS if frase != anterior]
             self.desvios[self.etapa] = (
-                sorteio.choice(frases), sorteio.randint(DANO_DESVIO_MINIMO, DANO_DESVIO_MAXIMO),
+                sorteio.choice(frases),
+                sorteio.randint(PERCENTUAL_DESVIO_MINIMO, PERCENTUAL_DESVIO_MAXIMO),
             )
         return self.desvios[self.etapa]
 
     def desviar(self) -> None:
-        _, dano = self.desvio_da_etapa()
-        self.vencer_com_dano(dano, "O desvio cobra seu preço.")
+        _, percentual = self.desvio_da_etapa()
+        self.vencer_com_dano(self.dano_provacao(percentual), "O desvio cobra seu preço.")
+
+    def dano_provacao(self, percentual: int) -> int:
+        return dano_provacao(self.jogo.personagem.vida_maxima, percentual)
 
     def vencer_com_dano(self, dano: int, texto: str) -> None:
         p = self.jogo.personagem

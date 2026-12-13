@@ -76,15 +76,20 @@ def perda_xp(nivel: int) -> int:
     return (xp_proximo(max(1, nivel - 1)) * taxa + 500) // 1000
 
 CHANCE_MATERIAL_RARO = 0.20
-DANO_FALHA_EVENTO = 15
-DANO_DESVIO_MINIMO = 6
-DANO_DESVIO_MAXIMO = 13
+PERCENTUAL_FALHA_EVENTO = 11
+PERCENTUAL_DESVIO_MINIMO = 4
+PERCENTUAL_DESVIO_MAXIMO = 9
 CHANCE_BANDAGEM_POR_MIL = 50
 CHANCES_REFINO = (100, 100, 100, 90, 75, 50, 35, 30, 25, 15)
 UNIDADES_REFINO = 5
 FORCA_GRADE = 4
 AGILIDADE_ABERTURA = 4
 XP_CONTRATO_POR_NIVEL = 45
+
+
+def dano_provacao(vida_maxima: int, percentual: int) -> int:
+    """Converte o perigo da travessia em PV, arredondando ao inteiro mais próximo."""
+    return max(1, (vida_maxima * percentual + 50) // 100)
 
 
 def dificuldade_evento(nivel: int) -> int:

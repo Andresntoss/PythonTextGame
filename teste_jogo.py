@@ -1101,11 +1101,16 @@ class TesteJogo(unittest.TestCase):
         expedicao.nivel = 11
         p.atributos["AGI"] = 5
         self.assertEqual(chance_prova(expedicao.prova()[1]), 35)
-        rotulo, dano = expedicao.desvio_da_etapa()
-        self.assertTrue(6 <= dano <= 13)
+        rotulo, percentual = expedicao.desvio_da_etapa()
+        self.assertTrue(4 <= percentual <= 9)
+        self.assertEqual(expedicao.dano_provacao(11), 15)
+        p.vida_maxima = 420
+        self.assertEqual(expedicao.dano_provacao(11), 46)
+        expedicao.menu_evento()
+        self.assertTrue(any("Falha −46 PV (11%)" in opcao.detalhe for opcao in jogo.opcoes))
         expedicao.menu_evento()
         expedicao.menu_evento()
-        self.assertEqual(expedicao.desvio_da_etapa(), (rotulo, dano))
+        self.assertEqual(expedicao.desvio_da_etapa(), (rotulo, percentual))
         p.arma = "Tocha"
         expedicao.menu_evento()
         self.escolher(jogo, "Iluminar a fenda")
@@ -1114,6 +1119,9 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(chance_prova(expedicao.prova()[1]), 15)
         p.atributos["AGI"] = 4
         self.assertIsNone(expedicao.prova()[1])
+        vida = p.vida
+        expedicao.falhar_provacao()
+        self.assertEqual(p.vida, vida - 46)
 
     def test_quadro_mensal_preserva_sorteio_e_contrato_ativo(self):
         jogo = self.escapar()
