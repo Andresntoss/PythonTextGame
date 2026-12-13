@@ -1,10 +1,18 @@
 """Valores de progressão, combate e economia."""
 
-FAIXAS = ("1–10", "11–30", "31–60", "61–99", "100+")
+LIMITES_FAIXAS = ((1, 10), (11, 30), (31, 60), (61, 99), (100, None))
+FAIXAS = tuple(f"{piso}–{teto}" if teto is not None else f"{piso}+" for piso, teto in LIMITES_FAIXAS)
 CHANCE_SAQUE = 0.40
 CHANCE_FORRAGEIO = 0.90
 MAX_FORRAGEIO = 3
-ESCALA_VIDA = 10
+ESCALA_DANO = 10
+VIDA_BASE = 100
+VIDA_POR_VIT = 20
+CAPACIDADE_MOCHILA_INICIAL = 4
+CAPACIDADE_BOLSA = 8
+CAPACIDADE_MOCHILA_REFORCADA = 12
+CAPACIDADES_MOCHILA = (CAPACIDADE_MOCHILA_INICIAL, CAPACIDADE_BOLSA, CAPACIDADE_MOCHILA_REFORCADA)
+ESCALA_VIDA = ESCALA_DANO  # Alias para simulações existentes.
 ESTAMINA_MAXIMA = 100
 RECUPERACAO_ESTAMINA = 25
 FURIA_MAXIMA = 100
@@ -82,6 +90,22 @@ PERCENTUAL_DESVIO_MAXIMO = 9
 CHANCE_BANDAGEM_POR_MIL = 50
 CHANCES_REFINO = (100, 100, 100, 90, 75, 50, 35, 30, 25, 15)
 UNIDADES_REFINO = 5
+DANO_POR_REFINO = 2
+MULTIPLICADOR_CHANCE_FRAGMENTO = 1.5
+
+VAGAS_CARAVANA = 5
+CHANCE_CARAVANA_RARO = 20
+CHANCE_CARAVANA_EQUIPAMENTO = 30
+MULTIPLICADOR_PRECO_CARAVANA = 3
+PERCENTUAL_PRECO_INCOMUM = 80
+
+MELHORIAS_BAU = {
+    0: (2, 30, {}),
+    2: (4, 45, {"Fibra": 5, "Pelagem": 2}),
+    4: (6, 60, {"Fibra": 7, "Minério": 3, "Cristal bruto": 1}),
+}
+CAPACIDADES_BAU = (0, *(melhoria[0] for melhoria in MELHORIAS_BAU.values()))
+
 FORCA_GRADE = 4
 AGILIDADE_ABERTURA = 4
 XP_CONTRATO_POR_NIVEL = 45
@@ -106,6 +130,13 @@ LIMITE_POCOES_MANA = 3
 MANA_POR_DESCANSO = 5
 ESTAMINA_PROLOGO = 50
 DANO_CRITICO_PERCENTUAL = 150
+# Chances em décimos de ponto percentual.
+CRITICO_POR_SOR = 16
+TETO_CRITICO = 250
+ESQUIVA_POR_AGI = 9
+TETO_ESQUIVA = 500
+DUPLICACAO_POR_SOR = 20
+TETO_DUPLICACAO = 500
 
 
 def estamina_maxima(destreza: int) -> int:
@@ -114,15 +145,15 @@ def estamina_maxima(destreza: int) -> int:
 
 def chance_critico(sorte: int, bonus_pp: int = 0, multiplicador: int = 1) -> int:
     """Retorna a chance em décimos de ponto percentual."""
-    return min(250 * multiplicador, sorte * 16 * multiplicador + 10 * bonus_pp)
+    return min(TETO_CRITICO * multiplicador, sorte * CRITICO_POR_SOR * multiplicador + 10 * bonus_pp)
 
 
 def chance_esquiva(agilidade: int, bonus_pp: int = 0) -> int:
-    return min(500, agilidade * 9 + 10 * bonus_pp)
+    return min(TETO_ESQUIVA, agilidade * ESQUIVA_POR_AGI + 10 * bonus_pp)
 
 
 def chance_duplicar(sorte: int) -> int:
-    return min(500, sorte * 20)
+    return min(TETO_DUPLICACAO, sorte * DUPLICACAO_POR_SOR)
 
 
 def minimo_prova(nivel: int, dificuldade: int = 0) -> int:

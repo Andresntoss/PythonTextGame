@@ -18,53 +18,66 @@ class Item:
     bonus: int = 0
     magico: bool = False
     raridade: str = "Comum"
-    compravel: bool = True
+    compravel: bool = False
+    id: str = ""
+
+
+@dataclass(frozen=True)
+class Arma(Item):
+    """Parâmetros de combate exclusivos das armas."""
+
     atributo_ataque: str = "FOR"
     percentual_dano_fisico: int = 100
     percentual_dano_final: int = 100
     multiplicador_critico: int = 1
     multiplicador_mana: int = 1
     escudo_por_int: int = 0
+    absorcao_escudo_percentual: int = 0
 
 
 ITENS = {
-    "Tocha": Item("arma", 4, dano="Contundente"),
-    "Espada simples": Item(
-        "arma", 20, dano="Cortante", golpe="Ataque fraco", bonus=10
+    "Tocha": Arma("arma", 4, dano="Contundente", id="tocha", compravel=True),
+    "Espada simples": Arma(
+        "arma", 20, dano="Cortante", golpe="Ataque fraco", bonus=10,
+        id="espada_simples", compravel=True,
     ),
-    "Machado": Item(
-        "arma", 24, dano="Cortante", golpe="Ataque forte", bonus=20
+    "Machado": Arma(
+        "arma", 24, dano="Cortante", golpe="Ataque forte", bonus=20,
+        id="machado", compravel=True,
     ),
-    "Lança": Item("arma", 18, dano="Perfurante", golpe="Investida", bonus=15),
-    "Maça": Item("arma", 22, dano="Contundente", golpe="Ataque forte", bonus=20),
-    "Adagas duplas": Item(
+    "Lança": Arma("arma", 18, dano="Perfurante", golpe="Investida", bonus=15, id="lanca", compravel=True),
+    "Maça": Arma("arma", 22, dano="Contundente", golpe="Ataque forte", bonus=20, id="maca", compravel=True),
+    "Adagas duplas": Arma(
         "arma", 22, dano="Perfurante", atributo_ataque="DES",
         percentual_dano_final=90, multiplicador_critico=2,
+        id="adagas_duplas", compravel=True,
     ),
-    "Cajado Arcano": Item(
+    "Cajado Arcano": Arma(
         "arma", 30, dano="Contundente", magico=True, atributo_ataque="INT",
-        percentual_dano_fisico=70, multiplicador_mana=2, escudo_por_int=5,
+        percentual_dano_fisico=70, multiplicador_mana=2, escudo_por_int=5, absorcao_escudo_percentual=50,
+        id="cajado_arcano", compravel=True,
     ),
-    "Gibão acolchoado": Item("armadura", 16, armadura="Pano"),
-    "Colete de couro": Item("armadura", 20, armadura="Couro"),
+    "Gibão acolchoado": Item("armadura", 16, armadura="Pano", id="gibao_acolchoado", compravel=True),
+    "Colete de couro": Item("armadura", 20, armadura="Couro", id="colete_de_couro", compravel=True),
     "Colete do Batedor": Item(
-        "armadura", 20, armadura="Couro", raridade="Raro", compravel=False
+        "armadura", 20, armadura="Couro", raridade="Raro", compravel=False,
+        id="colete_do_batedor",
     ),
-    "Peitoral de placa": Item("armadura", 30, armadura="Placa"),
-    "Jaqueta comum": Item("roupa", 4),
-    "Corda": Item("consumível", 6, pilha=5),
-    "Bandagem": Item("consumível", 12, pilha=5),
-    "Poção de cura": Item("consumível", PRECO_POCAO_CURA, pilha=5),
-    "Poção de mana": Item("consumível", PRECO_POCAO_MANA, pilha=5),
-    "Fibra": Item("vendável", 2, pilha=5),
-    "Erva simples": Item("vendável", 4, pilha=5),
-    "Pedra lisa": Item("vendável", 4, pilha=5),
-    "Cogumelo raro": Item("vendável", 4, pilha=5),
-    "Pelagem": Item("vendável", 10, pilha=5, raridade="Incomum"),
-    "Minério": Item("vendável", 10, pilha=5, raridade="Incomum"),
-    "Cristal bruto": Item("vendável", 12, pilha=5, raridade="Incomum"),
-    "Seda lunar": Item("material", 14, pilha=5, raridade="Raro"),
-    "Fragmento arcano": Item("material", 14, pilha=5, magico=True, raridade="Raro"),
+    "Peitoral de placa": Item("armadura", 30, armadura="Placa", id="peitoral_de_placa", compravel=True),
+    "Jaqueta comum": Item("roupa", 4, id="jaqueta_comum"),
+    "Corda": Item("consumível", 6, pilha=5, id="corda", compravel=True),
+    "Bandagem": Item("consumível", 12, pilha=5, id="bandagem", compravel=True),
+    "Poção de cura": Item("consumível", PRECO_POCAO_CURA, pilha=5, id="pocao_de_cura", compravel=True),
+    "Poção de mana": Item("consumível", PRECO_POCAO_MANA, pilha=5, id="pocao_de_mana", compravel=True),
+    "Fibra": Item("vendável", 2, pilha=5, id="fibra"),
+    "Erva simples": Item("vendável", 4, pilha=5, id="erva_simples"),
+    "Pedra lisa": Item("vendável", 4, pilha=5, id="pedra_lisa"),
+    "Cogumelo raro": Item("vendável", 4, pilha=5, id="cogumelo_raro"),
+    "Pelagem": Item("vendável", 10, pilha=5, raridade="Incomum", id="pelagem"),
+    "Minério": Item("vendável", 10, pilha=5, raridade="Incomum", id="minerio"),
+    "Cristal bruto": Item("vendável", 12, pilha=5, raridade="Incomum", id="cristal_bruto"),
+    "Seda lunar": Item("material", 14, pilha=5, raridade="Raro", id="seda_lunar"),
+    "Fragmento arcano": Item("material", 14, pilha=5, magico=True, raridade="Raro", id="fragmento_arcano"),
 }
 
 def separar_refino(nome: str) -> tuple[str, int]:
@@ -88,6 +101,12 @@ def dados_item(nome: str) -> Item:
     base, bonus = separar_modificadores(identidade)
     item = ITENS[base]
     return replace(item, raridade="Raro", compravel=False) if bonus else item
+
+
+def dados_arma(nome: str | None) -> Arma | None:
+    """Obtém a definição da arma, inclusive se ela estiver refinada."""
+    item = dados_item(nome) if nome else None
+    return item if isinstance(item, Arma) else None
 
 
 def bonus_equipamento(peca: str | None, efeito: str) -> int:

@@ -5,14 +5,15 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
+    CAPACIDADE_MOCHILA_INICIAL, CAPACIDADE_BOLSA, CAPACIDADE_MOCHILA_REFORCADA,
+    CHANCES_REFINO, BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
 )
 from conteudo import Contrato
 from estalo import Estalo
 from falas_bardo import FALAS_BARDO
 from guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from itens import ITENS, dados_item
-from mercado_negro import EstoqueMercadoNegro, preco_mercado_negro
+from caravana import EstoqueCaravana, preco_caravana
 from refino import (
     FRAGMENTO_REFINO, chance_com_fragmento, custo_refino, oferta, sortear_pedido, tentar,
 )
@@ -34,7 +35,7 @@ class Cidade:
         self.ciclo_quadro = -1
         self.quadro: list[str] = []
         self.ultima_semana_bardo = -1
-        self.estoque_negro = EstoqueMercadoNegro()
+        self.estoque_caravana = EstoqueCaravana()
         self.entregues: set[str] = set()
         self.pedido_refino: Counter[str] = Counter()
 
@@ -49,15 +50,15 @@ class Cidade:
             ("Mercado", self.mercado), ("Armeiro", self.armeiro),
             ("Banco", self.banco), ("Taverna da Guilda", self.taverna),
         ]
-        if self.mercado_negro_disponivel():
-            opcoes.append(("Caravana Mercante", self.mercado_negro))
+        if self.caravana_disponivel():
+            opcoes.append(("Caravana Mercante", self.caravana))
         self.jogo.menu(*opcoes)
 
-    def mercado_negro_disponivel(self) -> bool:
+    def caravana_disponivel(self) -> bool:
         return self.jogo.mundo.calendario.ultima_semana
 
-    def mercado_negro(self) -> None:
-        if not self.mercado_negro_disponivel():
+    def caravana(self) -> None:
+        if not self.caravana_disponivel():
             self.abrir()
             return
         self.jogo.narrar("Caravana Mercante", "local")
@@ -71,28 +72,28 @@ class Cidade:
             "Se algo lhe servir na próxima expedição, leve hoje. "
             "Quando o mês virar, seguimos viagem.»"
         )
-        self.estoque_negro.preparar(self.jogo.mundo.calendario.ciclo)
+        self.estoque_caravana.preparar(self.jogo.mundo.calendario.ciclo)
         self.menu_caravana()
 
     def menu_caravana(self) -> None:
         opcoes = []
-        for vaga, nome in enumerate(self.estoque_negro.ofertas):
+        for vaga, nome in enumerate(self.estoque_caravana.ofertas):
             if nome is None:
                 continue
-            preco = preco_mercado_negro(nome)
+            preco = preco_caravana(nome)
             raro = dados_item(nome).raridade
             opcoes.append((
-                f"Comprar {nome} · {preco} ouro", partial(self.comprar_mercado_negro, vaga),
+                f"Comprar {nome} · {preco} ouro", partial(self.comprar_caravana, vaga),
                 self.p.ouro >= preco and self.p.pode_carregar(nome), raro, raro,
             ))
         if not opcoes:
             self.jogo.narrar("O vendedor já negociou toda a mercadoria deste mês.")
         self.jogo.menu(*opcoes, ("Voltar à Cidade", self.abrir))
 
-    def comprar_mercado_negro(self, vaga: int) -> None:
-        estoque = self.estoque_negro
+    def comprar_caravana(self, vaga: int) -> None:
+        estoque = self.estoque_caravana
         if (
-            not self.mercado_negro_disponivel()
+            not self.caravana_disponivel()
             or estoque.ciclo != self.jogo.mundo.calendario.ciclo
             or not 0 <= vaga < len(estoque.ofertas)
         ):
@@ -100,7 +101,7 @@ class Cidade:
         nome = estoque.ofertas[vaga]
         if nome is None:
             return
-        preco = preco_mercado_negro(nome)
+        preco = preco_caravana(nome)
         if self.p.ouro < preco or not self.p.pode_carregar(nome):
             return
         self.p.ouro -= preco
@@ -116,8 +117,8 @@ class Cidade:
             ("Vender itens", partial(self.loja, False, True)),
             ("Jogar Estalo", self.estalo.abrir),
             (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro + 10 Fibras", self.bolsa,
-             self.p.capacidade == 4 and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
-            ("Produzir mochila reforçada", self.receita, self.p.capacidade == 8),
+             self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
+            ("Produzir mochila reforçada", self.receita, self.p.capacidade == CAPACIDADE_BOLSA),
             ("Voltar", self.abrir),
         )
 
@@ -142,7 +143,7 @@ class Cidade:
         arma = self.p.arma
         dados = oferta(arma)
         if dados is None:
-            self.jogo.narrar("Equipe uma arma refinável abaixo de +10.", "aviso")
+            self.jogo.narrar(f"Equipe uma arma refinável abaixo de +{len(CHANCES_REFINO)}.", "aviso")
             self.jogo.menu(("Voltar ao Armeiro", self.armeiro))
             return
         if not self.pedido_refino:
@@ -253,22 +254,22 @@ class Cidade:
         self.mercado()
 
     def bolsa(self) -> None:
-        if self.p.capacidade == 4:
-            self.fabricar("Bolsa de viagem comprada", 8, BOLSA_PRECO, RECEITA_BOLSA)
+        if self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL:
+            self.fabricar("Bolsa de viagem comprada", CAPACIDADE_BOLSA, BOLSA_PRECO, RECEITA_BOLSA)
 
     def receita(self) -> None:
         materiais = ", ".join(f"{nome} ×{n}" for nome, n in RECEITA_MOCHILA.items())
         self.jogo.narrar(f"Mochila reforçada: {REFORCADA_PRECO} ouro, {materiais}.")
-        habilitada = self.p.capacidade == 8 and self.pode_fabricar(
+        habilitada = self.p.capacidade == CAPACIDADE_BOLSA and self.pode_fabricar(
             REFORCADA_PRECO, RECEITA_MOCHILA
         )
         self.jogo.menu(("Produzir", self.produzir_mochila, habilitada),
                        ("Voltar", self.mercado))
 
     def produzir_mochila(self) -> None:
-        if self.p.capacidade == 8:
+        if self.p.capacidade == CAPACIDADE_BOLSA:
             self.fabricar(
-                "Mochila reforçada produzida", 12, REFORCADA_PRECO, RECEITA_MOCHILA
+                "Mochila reforçada produzida", CAPACIDADE_MOCHILA_REFORCADA, REFORCADA_PRECO, RECEITA_MOCHILA
             )
 
     def banco(self) -> None:

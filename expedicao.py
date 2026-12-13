@@ -5,7 +5,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, PERCENTUAL_DESVIO_MAXIMO,
+    LIMITES_FAIXAS, CHANCE_BANDAGEM_POR_MIL, CHANCE_SAQUE, PERCENTUAL_DESVIO_MAXIMO,
     PERCENTUAL_DESVIO_MINIMO, PERCENTUAL_FALHA_EVENTO,
     alvo_prova, chance_prova, dano_provacao, minimo_prova, xp_encontro,
 )
@@ -39,7 +39,10 @@ class Expedicao:
         self.regiao = regiao
         self.contrato = contrato
         self.pocoes = PocoesMana()
-        self.limite_nivel = 30 if faixa else 10
+        piso, teto = LIMITES_FAIXAS[faixa]
+        if teto is None:
+            raise ValueError("Faixa sem limite definido para expedições.")
+        self.limite_nivel = teto
         self.saques: Counter[str] = Counter()
         self.xp = 0
         self.curas = Curas()
@@ -47,14 +50,14 @@ class Expedicao:
         self.objetivo = False
         self.tentou_enigma = False
         self.ajudou_coletor = False
-        piso = max(11, contrato.nivel if contrato else 11) if faixa else 1
+        piso = max(piso, contrato.nivel) if faixa and contrato else piso
         self.nivel = min(self.limite_nivel, max(piso, self.jogo.personagem.nivel))
         sorteio = self.jogo.sorteio
         self.titulo = situacao.titulo
         primeira = sorteio.choice(situacao.chegadas)
         meio = contrato.evento if contrato else sorteio.choice(situacao.descobertas)
         final = sorteio.choice(situacao.finais)
-        extras = ()
+        extras: tuple[Evento, ...] = ()
         if faixa:
             travessias, buscas = EXTENSOES[regiao]
             adicionais = [evento for evento in buscas if not (meio.inimigo and evento.inimigo)]

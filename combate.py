@@ -5,12 +5,15 @@ from random import Random
 
 from balanceamento import (
     ACOES_BASICAS, ACOES_COMBATE, CHANCE_DERRUBAR, DEFESA_PERCENTUAL,
-    DANO_CRITICO_PERCENTUAL, ESCALA_VIDA, FURIA_MAXIMA, FURIA_POR_GOLPE,
+    DANO_CRITICO_PERCENTUAL, DANO_POR_REFINO, ESCALA_DANO, FURIA_MAXIMA, FURIA_POR_GOLPE,
     D20_FALHA_PERCENTUAL, D20_MARGEM_PERCENTUAL, D20_NEUTRO,
     chance_esquiva,
     RECUPERACAO_ESTAMINA, VANTAGENS,
 )
-from itens import bonus_equipamento, dados_item, separar_refino
+from itertools import repeat
+from math import prod
+
+from itens import bonus_equipamento, dados_arma, separar_refino
 from magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
 from inimigos import descrever_intencao
 from personagem import Combatente, Personagem
@@ -21,11 +24,11 @@ def calcular_dano(
 ) -> int:
     magia = MAGIAS.get(acao)
     base = magia.base_dano if magia else ACOES_COMBATE[acao][1]
-    arma = dados_item(atacante.arma) if atacante.arma and not magia else None
+    arma = dados_arma(atacante.arma) if not magia else None
     atributo = magia.atributo if magia else (arma.atributo_ataque if arma else "FOR")
-    dano = ESCALA_VIDA * (base + atacante.atributos[atributo] // 2)
+    dano = ESCALA_DANO * (base + atacante.atributos[atributo] // 2)
     if arma and atacante.arma:
-        dano += 2 * separar_refino(atacante.arma)[1]
+        dano += DANO_POR_REFINO * separar_refino(atacante.arma)[1]
     armadura = alvo.tipo_protecao
     tipo = atacante.tipo_ataque if not magia else "—"
     vantagem = VANTAGENS.get(tipo, {}).get(armadura, 100)
@@ -33,8 +36,9 @@ def calcular_dano(
     defesa = 100 - DEFESA_PERCENTUAL if defendendo else 100
     modificador = bonus_equipamento(atacante.arma, "Dano físico") if arma else 0
     percentual = arma.percentual_dano_fisico if arma else 100
-    dano = dano * (100 + bonus) * (100 + modificador) * vantagem * defesa * percentual
-    return max(1, (dano + 5_000_000_000) // 10_000_000_000)
+    fatores = (100 + bonus, 100 + modificador, vantagem, defesa, percentual)
+    divisor = prod(repeat(100, len(fatores)))
+    return max(1, (dano * prod(fatores) + divisor // 2) // divisor)
 
 
 class Combate:
@@ -50,9 +54,10 @@ class Combate:
         self.rolagens: list[tuple[str, int]] = []
         self.veu = 0
         self.veneno = 0
-        arma = dados_item(jogador.arma) if jogador.arma else None
+        arma = dados_arma(jogador.arma)
         self.escudo_maximo = jogador.atributos["INT"] * arma.escudo_por_int if arma else 0
         self.escudo = self.escudo_maximo
+        self.absorcao_escudo = arma.absorcao_escudo_percentual if arma else 0
         self.efeitos_encerrados: list[str] = []
         self.acao_prevista = self.escolher_inimigo()
         self.acao_jogador_pendente: str | None = None
@@ -165,7 +170,7 @@ class Combate:
 
     @staticmethod
     def dano_final(ator: Combatente, dano: int) -> int:
-        arma = dados_item(ator.arma) if ator.arma else None
+        arma = dados_arma(ator.arma)
         percentual = arma.percentual_dano_final if arma else 100
         return max(1, (dano * percentual + 50) // 100)
 
@@ -256,7 +261,7 @@ class Combate:
         dano = self.dano_final(ator, dano)
         absorvido = 0
         if alvo is self.jogador:
-            absorvido = min(self.escudo, dano // 2)
+            absorvido = min(self.escudo, dano * self.absorcao_escudo // 100)
             self.escudo -= absorvido
             dano -= absorvido
         efeito = "critico" if critico else "defesa" if resposta == "Defender" else "ataque"

@@ -47,6 +47,29 @@ CATALOGO = {
 }
 
 
+# IDs persistidos. Alterações no título não devem alterar seu ID.
+IDS_CONTRATOS = {'Encontrar o coletor': 'encontrar_o_coletor',
+ 'Investigar o acampamento': 'investigar_o_acampamento',
+ 'Recuperar o estandarte': 'recuperar_o_estandarte',
+ 'Sinalizar o desfiladeiro': 'sinalizar_o_desfiladeiro',
+ 'Mapear a galeria': 'mapear_a_galeria',
+ 'Rastrear o guardião dos ecos': 'rastrear_o_guardiao_dos_ecos',
+ 'Inspecionar os marcos da mata': 'inspecionar_os_marcos_da_mata',
+ 'Vistoriar a ponte do posto': 'vistoriar_a_ponte_do_posto',
+ 'Medir a passagem da galeria': 'medir_a_passagem_da_galeria',
+ 'Ecos do lar': 'ecos_do_lar',
+ 'O viveiro de amieiros': 'o_viveiro_de_amieiros',
+ 'O caminho dos bravos': 'o_caminho_dos_bravos',
+ 'Cordões ao vento': 'cordoes_ao_vento',
+ 'Onde a água canta': 'onde_a_agua_canta',
+ 'As estacas da cheia': 'as_estacas_da_cheia',
+ 'O livro do mateiro': 'o_livro_do_mateiro',
+ 'Os marcos do degelo': 'os_marcos_do_degelo',
+ 'A carga do posto alto': 'a_carga_do_posto_alto',
+ 'Mapa das águas fundas': 'mapa_das_aguas_fundas',
+ 'A chave dos ecos': 'a_chave_dos_ecos'}
+
+
 def ofertas(ciclo: int, entregues: set[str], faixa_alta: bool = False) -> list[tuple[str, Contrato]]:
     quadro = []
     for regiao, unico in CONTRATOS_INICIAIS.items():

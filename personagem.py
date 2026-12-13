@@ -4,10 +4,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from balanceamento import (
-    ESCALA_VIDA, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
+    CAPACIDADE_MOCHILA_INICIAL, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
+    VIDA_BASE, VIDA_POR_VIT,
     MANA_POR_DESCANSO, chance_critico, estamina_maxima, perda_xp, xp_proximo,
 )
-from itens import bonus_equipamento, dados_item, espacos_ocupados
+from itens import bonus_equipamento, dados_arma, dados_item, espacos_ocupados
 
 
 def validar_nome(nome: str) -> str:
@@ -69,7 +70,7 @@ class Personagem(Combatente):
     pontos: int = 0
     ouro: int = 0
     banco: int = 0
-    capacidade: int = 4
+    capacidade: int = CAPACIDADE_MOCHILA_INICIAL
     mochila: Counter[str] = field(default_factory=Counter)
     trofeus: set[str] = field(default_factory=set)
     guardados: set[str] = field(default_factory=set)
@@ -87,7 +88,7 @@ class Personagem(Combatente):
 
     @property
     def chance_critico(self) -> int:
-        arma = dados_item(self.arma) if self.arma else None
+        arma = dados_arma(self.arma)
         return chance_critico(
             self.atributos["SOR"], bonus_equipamento(self.arma, "Crítico"),
             arma.multiplicador_critico if arma else 1,
@@ -97,7 +98,7 @@ class Personagem(Combatente):
     def mana_maxima(self) -> int:
         if not self.adulto:
             return 0
-        arma = dados_item(self.arma) if self.arma else None
+        arma = dados_arma(self.arma)
         base = MANA_BASE + self.atributos["INT"] + bonus_equipamento(self.armadura, "Mana máxima")
         return base * (arma.multiplicador_mana if arma else 1) + bonus_equipamento(
             self.arma, "Mana máxima"
@@ -110,7 +111,7 @@ class Personagem(Combatente):
 
     def recalcular_vida(self) -> None:
         self.vida_maxima = (
-            (10 + 2 * self.atributos["VIT"]) * ESCALA_VIDA
+            VIDA_BASE + self.atributos["VIT"] * VIDA_POR_VIT
             + bonus_equipamento(self.armadura, "Vida máxima")
         )
 

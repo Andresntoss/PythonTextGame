@@ -12,7 +12,7 @@ from itens import dados_item, distribuir_pilhas
 from inimigos import RETRATOS
 from ficha_visual import Barra, Caracteristicas, mostrar_barras
 from jogo import Jogo
-from salvamento import SLOTS, Salvamento
+from salvamento import ErroDeSave, SLOTS, Salvamento
 
 
 INTERVALO_ADVERSARIO_MS = 700
@@ -462,7 +462,7 @@ class Janela:
             return
         try:
             self.saves.salvar(slot, self.jogo)
-        except (OSError, ValueError, TypeError) as erro:
+        except (OSError, ErroDeSave, ValueError) as erro:
             messagebox.showerror("Falha ao salvar", str(erro), parent=janela)
             return
         janela.destroy()
@@ -523,7 +523,7 @@ def abrir_menu_inicial(raiz: tk.Tk, saves: Salvamento) -> None:
                 jogo = Jogo(nome=nome)
             else:
                 jogo = saves.carregar(slot)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as erro:
+        except (OSError, ValueError) as erro:
             titulo = "Nome inválido" if slot is None else "Falha ao carregar"
             messagebox.showerror(titulo, str(erro), parent=raiz)
             return

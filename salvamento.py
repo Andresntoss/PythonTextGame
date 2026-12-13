@@ -3,38 +3,52 @@
 import json
 import os
 from collections import Counter
-from dataclasses import fields
-from hashlib import blake2b
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from balanceamento import (
-    DESCANSOS_MENSAIS, FURIA_MAXIMA, MANA_BASE, MAX_FORRAGEIO,
+    CAPACIDADES_BAU, CAPACIDADES_MOCHILA, DESCANSOS_MENSAIS, FURIA_MAXIMA, MAX_FORRAGEIO,
 )
 from calendario import Calendario
 from capitulo_1 import RESULTADOS_CAPITULO
 from estalo import VITORIAS_ANTES_TRAPACA
-from guilda import CATALOGO, LIMITE_QUADRO
-from itens import dados_item, espacos_ocupados
+from guilda import CATALOGO, IDS_CONTRATOS, LIMITE_QUADRO
+from identidade_item import codificar_carga, codificar_item, decodificar_carga, decodificar_item
+from itens import dados_item
 from jogo import Jogo
-from missoes_especiais import IDS_ANTIGOS
 from personagem import Personagem, validar_nome
 from refino import validar_pedido
 from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
-from mundo import CAPACIDADES_BAU
 
-VERSAO = 2
+VERSAO = 3
+CONTRATOS_POR_ID = {id_: nome for nome, id_ in IDS_CONTRATOS.items()}
+CAMPOS_FICHA = (
+    "nome", "nivel", "vida", "estamina", "arma", "armadura", "atributos",
+    "mana", "origem", "furia", "xp", "maior_nivel", "pontos", "ouro",
+    "banco", "capacidade", "mochila", "trofeus", "guardados", "habilidades",
+)
 SLOTS = (1, 2, 3, 4)
 COLECOES = ("trofeus", "guardados", "habilidades")
 LOCAIS = ("Cidade", "Taverna", "Floresta", "Montanha", "Caverna",
           "Esconderijo", "Santuário")
 
 
+class ErroDeSave(ValueError):
+    """Arquivo de save inválido ou incompatível com esta versão."""
+
+
+def chave_entrega(chave: str, nomes: dict[str, str]) -> str:
+    ciclo, separador, nome = chave.partition(":")
+    if separador and ciclo.isdecimal():
+        return f"{ciclo}:{nomes[nome]}"
+    return nomes[chave]
+
+
 class Salvamento:
     """Serializa campanhas estáveis e valida os dados antes de carregar."""
 
     def __init__(self, pasta: Path | None = None) -> None:
-        self.pasta = pasta if pasta is not None else Path.home() / ".rpg-de-texto"
+        self.pasta = pasta if pasta is not None else Path.home() / ".valdorna-v6"
 
     def caminho(self, slot: int) -> Path:
         if slot not in SLOTS:
@@ -44,36 +58,31 @@ class Salvamento:
     def ler(self, slot: int) -> dict:
         with self.caminho(slot).open(encoding="utf-8") as arquivo:
             dados = json.load(arquivo)
-        if not isinstance(dados, dict) or dados.get("versao") not in (1, VERSAO):
-            raise ValueError("Save em formato incompatível.")
-        if dados["versao"] == 1:
-            ficha = dados.get("personagem")
-            if not isinstance(ficha, dict):
-                raise ValueError("Ficha antiga inválida.")
-            atributos = ficha.get("atributos", {})
-            inteligencia = atributos.get("INT") if isinstance(atributos, dict) else None
-            if type(inteligencia) is not int:
-                raise ValueError("Atributos antigos inválidos.")
-            ficha.update(mana=MANA_BASE + inteligencia, origem="")
-            dados.update(versao=VERSAO, capitulo=0, provas=False, musicas=[], trilha="")
+        if not isinstance(dados, dict) or dados.get("versao") != VERSAO:
+            raise ErroDeSave("Save em formato incompatível com o Valdorna V6.")
         return dados
 
     def resumo(self, slot: int) -> str:
         try:
-            dados = self.ler(slot)
-            calendario = Calendario(dados["semanas"], dados["mantimentos"])
-            ficha = dados["personagem"]
-            return f'{ficha["nome"]} · Nível {ficha["nivel"]} · {dados["local"]} · {calendario.data}'
+            jogo = self.carregar(slot)
         except FileNotFoundError:
             return "Vazio"
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        except (ErroDeSave, OSError):
             return "Save inválido ou inacessível"
+        return (
+            f"{jogo.personagem.nome} · Nível {jogo.personagem.nivel} · "
+            f"{jogo.local} · {jogo.mundo.calendario.data}"
+        )
 
     def salvar(self, slot: int, jogo: Jogo) -> None:
         if not jogo.pode_salvar:
             raise ValueError("Salve depois do prólogo, fora de expedições e combates.")
         caminho = self.caminho(slot)
-        dados = self.exportar(jogo)
+        try:
+            dados = self.exportar(jogo)
+        except (ValueError, KeyError) as erro:
+            raise ErroDeSave(f"Estado inválido para salvar: {erro}") from erro
+        self._validar(dados)
         self.pasta.mkdir(parents=True, exist_ok=True)
         temporario = None
         try:
@@ -92,16 +101,25 @@ class Salvamento:
     @staticmethod
     def exportar(jogo: Jogo) -> dict:
         p, mundo = jogo.personagem, jogo.mundo
-        ficha = {campo.name: getattr(p, campo.name) for campo in fields(p)}
-        ficha["mochila"] = dict(+p.mochila)
+        ficha = {campo: getattr(p, campo) for campo in CAMPOS_FICHA}
+        ficha["atributos"] = p.atributos.copy()
+        ficha["capacidade"] = CAPACIDADES_MOCHILA.index(p.capacidade)
+        ficha["mochila"] = codificar_carga(p.mochila)
+        for campo in ("arma", "armadura"):
+            if ficha[campo] is not None:
+                ficha[campo] = codificar_item(ficha[campo])
         for nome in COLECOES:
             ficha[nome] = sorted(ficha[nome])
         cidade = mundo.cidade
+        caravana = cidade.estoque_caravana.exportar()
+        caravana["ofertas"] = [
+            codificar_item(nome) if nome is not None else None for nome in caravana["ofertas"]
+        ]
         return {
             "versao": VERSAO, "personagem": ficha, "local": jogo.local,
             "viu_brasao": jogo.prologo.viu_brasao,
-            "capacidade_bau": mundo.capacidade_bau, "bau": dict(mundo.bau),
-            "recompensas_especiais_pendentes": dict(mundo.especiais.pendentes),
+            "capacidade_bau": mundo.capacidade_bau, "bau": codificar_carga(mundo.bau),
+            "recompensas_especiais_pendentes": codificar_carga(mundo.especiais.pendentes),
             "missoes_especiais_concluidas": sorted(mundo.especiais.concluidas),
             "capitulo": jogo.capitulo.concluidos, "provas": jogo.capitulo.provas,
             "resultados_capitulo": sorted(jogo.capitulo.resultados),
@@ -109,55 +127,52 @@ class Salvamento:
             "semanas": mundo.calendario.semanas,
             "mantimentos": mundo.calendario.mantimentos,
             "forrageios": mundo.forrageios, "ultimas_situacoes": mundo.ultima_situacao,
-            "contrato": cidade.contrato.nome if cidade.contrato else None,
+            "contrato": IDS_CONTRATOS[cidade.contrato.nome] if cidade.contrato else None,
             "contrato_pronto": cidade.contrato_pronto,
             "ciclo_aceite": cidade.ciclo_aceite,
-            "ciclo_quadro": cidade.ciclo_quadro, "quadro": cidade.quadro.copy(),
-            "entregues": sorted(cidade.entregues),
+            "ciclo_quadro": cidade.ciclo_quadro, "quadro": [IDS_CONTRATOS[nome] for nome in cidade.quadro],
+            "entregues": sorted(chave_entrega(chave, IDS_CONTRATOS) for chave in cidade.entregues),
             "ultima_semana_bardo": cidade.ultima_semana_bardo,
-            "pedido_refino": dict(cidade.pedido_refino),
-            "mercado_negro": cidade.estoque_negro.exportar(),
+            "pedido_refino": codificar_carga(cidade.pedido_refino),
+            "caravana": caravana,
             "sequencia_estalo": cidade.estalo.sequencia,
         }
 
     def carregar(self, slot: int) -> Jogo:
-        dados = self.ler(slot)
+        try:
+            return self._validar(self.ler(slot))
+        except json.JSONDecodeError as erro:
+            raise ErroDeSave("O arquivo de save não contém JSON válido.") from erro
+
+    def _validar(self, dados: dict) -> Jogo:
         jogo = Jogo()
-        self.restaurar(jogo, dados)
+        try:
+            self.restaurar(jogo, dados)
+        except (ValueError, KeyError, TypeError) as erro:
+            raise ErroDeSave(f"Dados de save inválidos: {erro}") from erro
         return jogo
 
     @staticmethod
     def validar_personagem(ficha: dict) -> Personagem:
-        modelo = Personagem("Você")
-        if set(ficha) != {campo.name for campo in fields(modelo)}:
-            raise ValueError("Ficha incompleta.")
+        ficha = {campo: ficha[campo] for campo in CAMPOS_FICHA}
         for nome in COLECOES:
             ficha[nome] = conjunto_textos(ficha[nome])
-        mochila = ficha["mochila"]
-        if not isinstance(mochila, dict) or any(
-            type(n) is not int or not 0 < n <= 60
-            for nome, n in mochila.items()
-        ):
-            raise ValueError("Mochila inválida.")
-        mochila = Counter(mochila)
-        if "Erva rara" in mochila:
-            mochila["Cogumelo raro"] += mochila.pop("Erva rara")
-        try:
-            for nome in mochila:
-                dados_item(nome)
-        except KeyError as erro:
-            raise ValueError("Item desconhecido na mochila.") from erro
-        ficha["mochila"] = mochila
+        ficha["mochila"] = decodificar_carga(ficha["mochila"])
+        melhoria = inteiro(ficha, "capacidade", 0, len(CAPACIDADES_MOCHILA) - 1)
+        ficha["capacidade"] = CAPACIDADES_MOCHILA[melhoria]
+        for campo in ("arma", "armadura"):
+            if ficha[campo] is not None:
+                ficha[campo] = decodificar_item(ficha[campo])
         if not isinstance(ficha.get("nome"), str):
             raise ValueError("Nome do personagem inválido.")
         ficha["nome"] = validar_nome(ficha["nome"])
-        p = Personagem(**ficha)
+        p = Personagem(**ficha, adulto=True)
         if any(type(getattr(p, chave)) is not int or getattr(p, chave) < 0 for chave in (
-            "vida", "vida_maxima", "estamina", "furia", "xp", "nivel",
+            "vida", "estamina", "furia", "xp", "nivel",
             "maior_nivel", "pontos", "ouro", "banco", "capacidade", "mana",
         )):
             raise ValueError("Valor de ficha inválido.")
-        if set(p.atributos) != set(modelo.atributos) or any(
+        if not isinstance(p.atributos, dict) or set(p.atributos) != {"FOR", "AGI", "VIT", "INT", "DES", "SOR"} or any(
             type(valor) is not int or valor < 0 for valor in p.atributos.values()
         ):
             raise ValueError("Atributos inválidos.")
@@ -168,13 +183,12 @@ class Salvamento:
         except (KeyError, AttributeError) as erro:
             raise ValueError("Equipamento desconhecido.") from erro
         p.recalcular_vida()
-        if (
-            p.adulto is not True or not 0 < p.vida <= p.vida_maxima
-            or p.estamina > p.estamina_maxima or p.furia > FURIA_MAXIMA
-            or p.mana > p.mana_maxima or not isinstance(p.origem, str) or not 1 <= p.nivel <= p.maior_nivel
-            or p.capacidade not in (4, 8, 12) or espacos_ocupados(p.mochila) > p.capacidade
-        ):
+        if (not p.vida or not isinstance(p.origem, str) or not 1 <= p.nivel <= p.maior_nivel):
             raise ValueError("Estado do personagem inválido.")
+        p.vida = min(p.vida, p.vida_maxima)
+        p.estamina = min(p.estamina, p.estamina_maxima)
+        p.furia = min(p.furia, FURIA_MAXIMA)
+        p.mana = min(p.mana, p.mana_maxima)
         return p
 
     def restaurar(self, jogo: Jogo, dados: dict) -> None:
@@ -188,35 +202,12 @@ class Salvamento:
             raise ValueError("Local desconhecido.")
         mundo = jogo.mundo
         capacidade = dados.get("capacidade_bau", 0)
-        bau = dados.get("bau", {})
         if type(capacidade) is not int or capacidade not in CAPACIDADES_BAU:
             raise ValueError("Capacidade do baú inválida.")
-        if not isinstance(bau, dict) or any(
-            type(qtd) is not int or qtd <= 0 for qtd in bau.values()
-        ):
-            raise ValueError("Conteúdo do baú inválido.")
-        try:
-            carga = Counter(bau)
-            if espacos_ocupados(carga) > capacidade:
-                raise ValueError("O baú excede a capacidade.")
-        except KeyError as erro:
-            raise ValueError("Item desconhecido no baú.") from erro
         mundo.capacidade_bau = capacidade
-        mundo.bau = carga
-        concluidas = conjunto_textos(dados.get("missoes_especiais_concluidas", []))
-        mundo.especiais.concluidas = {IDS_ANTIGOS.get(id, id) for id in concluidas}
-        pendentes = dados.get("recompensas_especiais_pendentes", {})
-        if not isinstance(pendentes, dict) or any(
-            type(qtd) is not int or qtd <= 0
-            for item, qtd in pendentes.items()
-        ):
-            raise ValueError("Recompensas especiais inválidas.")
-        try:
-            for item in pendentes:
-                dados_item(item)
-        except KeyError as erro:
-            raise ValueError("Recompensa especial desconhecida.") from erro
-        mundo.especiais.pendentes = Counter(pendentes)
+        mundo.bau = decodificar_carga(dados.get("bau", []))
+        mundo.especiais.concluidas = conjunto_textos(dados.get("missoes_especiais_concluidas", []))
+        mundo.especiais.pendentes = decodificar_carga(dados.get("recompensas_especiais_pendentes", []))
         jogo.capitulo.concluidos = inteiro(dados, "capitulo", 0, 3)
         provas = dados["provas"]
         if type(provas) is not bool or (provas and jogo.capitulo.concluidos != 2):
@@ -243,31 +234,28 @@ class Salvamento:
         mundo.forrageios = inteiro(dados, "forrageios", 0, MAX_FORRAGEIO)
         mundo.ultima_situacao = dict(dados["ultimas_situacoes"])
         cidade = mundo.cidade
-        if "mercado_negro" in dados:
-            cidade.estoque_negro.restaurar(dados["mercado_negro"], mundo.calendario.ciclo)
-        else:
-            # A primeira visita a partir de um save antigo também tem oferta estável.
-            identidade = jogo.personagem.nome.encode("utf-8")
-            cidade.estoque_negro.semente = int.from_bytes(
-                blake2b(identidade, digest_size=8).digest(), "big"
-            )
+        caravana = dados["caravana"]
+        if not isinstance(caravana, dict) or not isinstance(caravana.get("ofertas"), list):
+            raise ValueError("Estoque da Caravana inválido.")
+        ofertas = [decodificar_item(item) if item is not None else None for item in caravana["ofertas"]]
+        cidade.estoque_caravana.restaurar({**caravana, "ofertas": ofertas}, mundo.calendario.ciclo)
         if "sequencia_estalo" in dados:
             cidade.estalo.sequencia = inteiro(
                 dados, "sequencia_estalo", 0, VITORIAS_ANTES_TRAPACA
             )
-        cidade.pedido_refino = validar_pedido(dados.get("pedido_refino", {}))
+        cidade.pedido_refino = validar_pedido(dict(decodificar_carga(dados.get("pedido_refino", []))))
         contrato = dados["contrato"]
-        cidade.contrato = CATALOGO[contrato] if contrato is not None else None
+        cidade.contrato = CATALOGO[CONTRATOS_POR_ID[contrato]] if contrato is not None else None
         cidade.ciclo_aceite = inteiro(dados, "ciclo_aceite", 0, mundo.calendario.ciclo)
         if "ciclo_quadro" in dados:
             cidade.ciclo_quadro = inteiro(dados, "ciclo_quadro", -1, mundo.calendario.ciclo)
             quadro = dados["quadro"]
             nomes = conjunto_textos(quadro)
-            if len(quadro) > LIMITE_QUADRO or len(nomes) != len(quadro) or not nomes <= CATALOGO.keys():
+            if len(quadro) > LIMITE_QUADRO or len(nomes) != len(quadro) or not nomes <= CONTRATOS_POR_ID.keys():
                 raise ValueError("Quadro de contratos inválido.")
-            cidade.quadro = quadro.copy()
+            cidade.quadro = [CONTRATOS_POR_ID[id_] for id_ in quadro]
         cidade.ultima_semana_bardo = inteiro(dados, "ultima_semana_bardo", -1, semanas)
-        cidade.entregues = conjunto_textos(dados["entregues"])
+        cidade.entregues = {chave_entrega(chave, CONTRATOS_POR_ID) for chave in conjunto_textos(dados["entregues"])}
         cidade.contrato_pronto = dados["contrato_pronto"] is True and contrato is not None
         mundo.liberado = True
         jogo.historico.clear()

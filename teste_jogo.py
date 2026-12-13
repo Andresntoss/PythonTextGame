@@ -141,8 +141,8 @@ class TesteJogo(unittest.TestCase):
         self.escolher(jogo, "FOR")
         self.assertEqual(jogo.personagem.atributos["FOR"], forca + 1)
 
-    def test_mercado_negro_ultima_semana_estoque_e_compra_salva(self):
-        from mercado_negro import preco_mercado_negro
+    def test_caravana_ultima_semana_estoque_e_compra_salva(self):
+        from caravana import preco_caravana
 
         jogo = self.escapar()
         cidade = jogo.mundo.cidade
@@ -151,7 +151,7 @@ class TesteJogo(unittest.TestCase):
         jogo.mundo.calendario.semanas = 3
         cidade.abrir()
         self.escolher(jogo, "Caravana Mercante")
-        estoque = cidade.estoque_negro
+        estoque = cidade.estoque_caravana
         ofertas = estoque.ofertas.copy()
         self.assertEqual(len(ofertas), 5)
         cidade.abrir()
@@ -162,9 +162,9 @@ class TesteJogo(unittest.TestCase):
         p.mochila.clear()
         p.ouro = 1000
         nome = ofertas[0]
-        preco = preco_mercado_negro(nome)
-        cidade.comprar_mercado_negro(0)
-        cidade.comprar_mercado_negro(0)
+        preco = preco_caravana(nome)
+        cidade.comprar_caravana(0)
+        cidade.comprar_caravana(0)
         self.assertEqual((p.ouro, p.mochila[nome]), (1000 - preco, 1))
         self.assertIsNone(estoque.ofertas[0])
         with TemporaryDirectory() as pasta:
@@ -172,20 +172,20 @@ class TesteJogo(unittest.TestCase):
             saves.salvar(1, jogo)
             novo = saves.carregar(1)
             self.escolher(novo, "Caravana Mercante")
-            self.assertEqual(novo.mundo.cidade.estoque_negro.ofertas, [None, *ofertas[1:]])
+            self.assertEqual(novo.mundo.cidade.estoque_caravana.ofertas, [None, *ofertas[1:]])
             novo.mundo.calendario.semanas = 4
-            self.assertFalse(novo.mundo.cidade.mercado_negro_disponivel())
+            self.assertFalse(novo.mundo.cidade.caravana_disponivel())
             novo.mundo.calendario.semanas = 7
-            novo.mundo.cidade.mercado_negro()
-            estoque_novo = novo.mundo.cidade.estoque_negro
+            novo.mundo.cidade.caravana()
+            estoque_novo = novo.mundo.cidade.estoque_caravana
             self.assertEqual(estoque_novo.ciclo, 1)
             self.assertTrue(all(estoque_novo.ofertas))
 
     def test_caravana_remove_comuns_de_estoques_ja_salvos(self):
         from itens import dados_item
-        from mercado_negro import EstoqueMercadoNegro
+        from caravana import EstoqueCaravana
 
-        estoque = EstoqueMercadoNegro()
+        estoque = EstoqueCaravana()
         dados = {
             "semente": 123, "ciclo": 0,
             "ofertas": ["Erva simples", None, "Seda lunar", "Minério", "Bandagem"],
@@ -204,7 +204,7 @@ class TesteJogo(unittest.TestCase):
     def test_modificadores_refino_tetos_e_arma_guardada(self):
         from balanceamento import chance_critico, chance_esquiva
         from itens import bonus_equipamento, separar_refino
-        from mercado_negro import preco_mercado_negro
+        from caravana import preco_caravana
         from refino import tentar
 
         jogo = self.escapar()
@@ -223,8 +223,8 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual((p.vida, p.vida_maxima), (teto, teto))
         self.assertEqual((p.mana, p.mana_maxima), (mana_atual, mana_base + 5))
         self.assertTrue(p.equipar(arma))
-        self.assertEqual(preco_mercado_negro(vida), 60)
-        self.assertEqual(preco_mercado_negro("Seda lunar"), 42)
+        self.assertEqual(preco_caravana(vida), 60)
+        self.assertEqual(preco_caravana("Seda lunar"), 42)
         self.assertEqual(chance_critico(100, 6), 250)
         self.assertEqual(chance_esquiva(100, 6), 500)
 
@@ -814,7 +814,7 @@ class TesteJogo(unittest.TestCase):
                     frase = "suspende os acordos" if interceptar else "atribui as ordens"
                     self.assertTrue(any(frase in linha for linha in novo.historico))
 
-    def test_musica_por_entrega_e_migracao_antiga(self):
+    def test_musica_por_entrega_e_rejeicao_de_save_antigo(self):
         jogo = self.escapar()
         cidade = jogo.mundo.cidade
         cidade.aceitar(CATALOGO["Ecos do lar"])
@@ -836,9 +836,9 @@ class TesteJogo(unittest.TestCase):
             for campo in ("capitulo", "provas", "musicas", "trilha"):
                 dados.pop(campo)
             salva.caminho(2).write_text(json.dumps(dados), encoding="utf-8")
-            antiga = salva.carregar(2)
-            self.assertEqual(antiga.personagem.mana, antiga.personagem.mana_maxima)
-            self.assertEqual(antiga.personagem.origem, "")
+            self.assertEqual(salva.resumo(2), "Save inválido ou inacessível")
+            with self.assertRaisesRegex(ValueError, "incompatível"):
+                salva.carregar(2)
 
 
     def test_esquiva_sem_furia_e_critico(self):
@@ -1305,7 +1305,7 @@ class TesteJogo(unittest.TestCase):
         self.assertFalse(jogo.vez_do_adversario)
         self.assertTrue(jogo.opcoes)
 
-    def test_precos_do_mercado_e_conversao_da_erva_rara(self):
+    def test_precos_do_mercado_e_itens_de_forrageio(self):
         from itens import TABELAS_FORRAGEIO
 
         jogo = self.escapar()
@@ -1324,11 +1324,6 @@ class TesteJogo(unittest.TestCase):
             itens = Counter(TABELAS_FORRAGEIO[regiao])
             self.assertEqual(itens.most_common(1)[0][0], esperado)
             self.assertIn("Fibra", itens)
-        ficha = Salvamento.exportar(jogo)["personagem"]
-        ficha["mochila"].update({"Erva rara": 2, "Cogumelo raro": 1})
-        carregado = Salvamento.validar_personagem(ficha)
-        self.assertEqual(carregado.mochila["Cogumelo raro"], 3)
-        self.assertNotIn("Erva rara", carregado.mochila)
 
     def test_missao_especial_prova_item_e_combate(self):
         from missoes_especiais import CATACUMBAS_DO_ECO, FAROL_APAGADO
@@ -1522,7 +1517,7 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(especiais.pendentes["Seda lunar"], 1)
         with TemporaryDirectory() as pasta:
             saves = Salvamento(Path(pasta))
-            especiais.concluidas.add("cripta_antiga")
+            especiais.concluidas.add("a_cripta_esquecida")
             saves.salvar(1, jogo)
             novo = saves.carregar(1)
             especiais = novo.mundo.especiais

@@ -3,7 +3,7 @@
 from collections import Counter
 from random import Random
 
-from balanceamento import CHANCES_REFINO, UNIDADES_REFINO
+from balanceamento import CHANCES_REFINO, MULTIPLICADOR_CHANCE_FRAGMENTO, UNIDADES_REFINO
 from itens import dados_item, separar_refino
 from personagem import Personagem
 
@@ -27,7 +27,7 @@ def oferta(arma: str | None) -> tuple[int, int] | None:
 
 
 def chance_com_fragmento(chance: int) -> float:
-    return min(100.0, chance * 1.5)
+    return min(100.0, chance * MULTIPLICADOR_CHANCE_FRAGMENTO)
 
 
 def custo_refino(pedido: Counter[str], usar_fragmento: bool) -> Counter[str]:

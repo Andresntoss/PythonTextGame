@@ -6,7 +6,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from balanceamento import (
-    CHANCE_FORRAGEIO, CHANCE_MATERIAL_RARO, DESCANSOS_MENSAIS, FAIXAS,
+    CAPACIDADES_BAU, MELHORIAS_BAU, CHANCE_FORRAGEIO, CHANCE_MATERIAL_RARO, DESCANSOS_MENSAIS, FAIXAS,
     MAX_FORRAGEIO, PRECO_MANTIMENTOS, chance_duplicar,
 )
 from calendario import Calendario
@@ -25,14 +25,6 @@ from trilhas import TRILHAS, TRILHAS_BLOQUEADAS
 
 if TYPE_CHECKING:
     from jogo import Jogo
-
-
-MELHORIAS_BAU = {
-    0: (2, 30, {}),
-    2: (4, 45, {"Fibra": 5, "Pelagem": 2}),
-    4: (6, 60, {"Fibra": 7, "Minério": 3, "Cristal bruto": 1}),
-}
-CAPACIDADES_BAU = (0, *(melhoria[0] for melhoria in MELHORIAS_BAU.values()))
 
 
 class Mundo:

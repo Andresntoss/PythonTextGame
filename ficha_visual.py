@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from balanceamento import ESCALA_VIDA, FURIA_MAXIMA, chance_duplicar, chance_esquiva
 from guilda import regiao_contrato
-from itens import bonus_equipamento, dados_item
+from itens import bonus_equipamento, dados_arma, dados_item
 
 ATRIBUTOS = {
     "FOR": ("Força", "Aumenta o dano físico e ajuda nos testes de força."),
@@ -146,7 +146,7 @@ class Caracteristicas:
         p = self.jogo.personagem
         valor = p.atributos[codigo]
         esquiva = chance_esquiva(valor, bonus_equipamento(p.armadura, "Esquiva"))
-        arma = dados_item(p.arma) if p.arma else None
+        arma = dados_arma(p.arma)
         atributo_ataque = arma.atributo_ataque if arma else "FOR"
         dano_base = f"+{ESCALA_VIDA * (valor // 2)} no dano físico base"
         return {

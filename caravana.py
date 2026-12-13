@@ -4,18 +4,21 @@ from random import Random
 from secrets import randbits
 
 from itens import ITENS, MATERIAIS_RAROS, dados_item, separar_refino
-from modificadores import BASES_MODIFICAVEIS, gerar_modificado, separar_modificadores
+from modificadores import gerar_modificado, separar_modificadores
 
-VAGAS_MERCADO_NEGRO = 5
-CHANCE_OFERTA_RARA = 20
-CHANCE_OFERTA_EQUIPAMENTO = 30
-MULTIPLICADOR_PRECO = 3
-PERCENTUAL_PRECO_COMUM = 80
-EQUIPAMENTOS = tuple(base for bases in BASES_MODIFICAVEIS.values() for base in bases)
+from balanceamento import (
+    CHANCE_CARAVANA_EQUIPAMENTO, CHANCE_CARAVANA_RARO,
+    MULTIPLICADOR_PRECO_CARAVANA, PERCENTUAL_PRECO_INCOMUM, VAGAS_CARAVANA,
+)
+
+EQUIPAMENTOS = (
+    "Espada simples", "Machado", "Lança", "Maça", "Adagas duplas", "Cajado Arcano",
+    "Gibão acolchoado", "Colete de couro", "Peitoral de placa",
+)
 MERCADORIAS_LEGADAS = tuple(
     nome for nome, item in ITENS.items()
     if item.categoria in ("vendável", "consumível") and item.raridade != "Raro"
-    and item.preco * PERCENTUAL_PRECO_COMUM // 100 > max(1, item.preco // 2)
+    and item.preco * PERCENTUAL_PRECO_INCOMUM // 100 > max(1, item.preco // 2)
 )
 
 MERCADORIAS_INCOMUNS = tuple(
@@ -23,23 +26,23 @@ MERCADORIAS_INCOMUNS = tuple(
 )
 
 
-def preco_mercado_negro(nome: str) -> int:
+def preco_caravana(nome: str) -> int:
     item = dados_item(nome)
     if item.raridade == "Raro":
-        return item.preco * MULTIPLICADOR_PRECO
-    return item.preco * PERCENTUAL_PRECO_COMUM // 100
+        return item.preco * MULTIPLICADOR_PRECO_CARAVANA
+    return item.preco * PERCENTUAL_PRECO_INCOMUM // 100
 
 
 def sortear_oferta(sorteio: Random) -> str:
     dado = sorteio.randrange(100)
-    if dado < CHANCE_OFERTA_RARA:
+    if dado < CHANCE_CARAVANA_RARO:
         return sorteio.choice(MATERIAIS_RAROS)
-    if dado < CHANCE_OFERTA_RARA + CHANCE_OFERTA_EQUIPAMENTO:
+    if dado < CHANCE_CARAVANA_RARO + CHANCE_CARAVANA_EQUIPAMENTO:
         return gerar_modificado(sorteio.choice(EQUIPAMENTOS), sorteio)
     return sorteio.choice(MERCADORIAS_INCOMUNS)
 
 
-class EstoqueMercadoNegro:
+class EstoqueCaravana:
     """Mantém as mesmas cinco vagas até o fim do mês."""
 
     def __init__(self) -> None:
@@ -51,7 +54,7 @@ class EstoqueMercadoNegro:
         if ciclo == self.ciclo:
             return
         sorteio = Random(f"{self.semente}:{ciclo}")
-        self.ofertas = [sortear_oferta(sorteio) for _ in range(VAGAS_MERCADO_NEGRO)]
+        self.ofertas = [sortear_oferta(sorteio) for _ in range(VAGAS_CARAVANA)]
         self.ciclo = ciclo
 
     def exportar(self) -> dict:
@@ -69,7 +72,7 @@ class EstoqueMercadoNegro:
             type(semente) is not int or not 0 <= semente < 2**64
             or type(ciclo) is not int or not -1 <= ciclo <= ciclo_atual
             or not isinstance(ofertas, list)
-            or len(ofertas) != (0 if ciclo == -1 else VAGAS_MERCADO_NEGRO)
+            or len(ofertas) != (0 if ciclo == -1 else VAGAS_CARAVANA)
         ):
             raise ValueError("Estoque da Caravana Mercante inválido.")
         try:
