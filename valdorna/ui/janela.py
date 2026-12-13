@@ -12,12 +12,13 @@ from valdorna.nucleo.inventario import distribuir_pilhas
 from valdorna.nucleo.inimigos import RETRATOS
 from valdorna.ui.ficha_visual import Barra, Caracteristicas, mostrar_barras
 from valdorna.ui.recursos import ASSETS
-from valdorna.jogo import Jogo
+from valdorna.jogo import Jogo, Opcao
 from valdorna.persistencia.salvamento import ErroDeSave, SLOTS, Salvamento
 
 
 INTERVALO_ADVERSARIO_MS = 700
-DURACAO_FLASH_CRITICO_MS = 125
+DURACAO_FLASH_CRITICO_MS = 300
+COR_FLASH_CRITICO = "#a65500"
 CORES_RARIDADE = {
     "Comum": "#f4f1eb",
     "Incomum": "#8dbbff",
@@ -117,10 +118,18 @@ class Janela:
         self.acoes.bind("<Configure>", self.ajustar_rolagem)
         for evento in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.raiz.bind(evento, self.rolar_opcoes, add="+")
+        caixa_detalhe = ttk.LabelFrame(terminal, text="Detalhes da opção", height=72)
+        caixa_detalhe.pack(fill="x", pady=(4, 6))
+        caixa_detalhe.pack_propagate(False)
+        self.detalhe_opcao = ttk.Label(caixa_detalhe, anchor="nw", justify="left", padding=(6, 2))
+        self.detalhe_opcao.pack(fill="both", expand=True)
+        caixa_detalhe.bind("<Configure>", self.ajustar_detalhe_opcao)
         ttk.Label(terminal, text="Clique ou digite o número e pressione Enter").pack(
             anchor="w"
         )
-        self.entrada = ttk.Entry(terminal)
+        self.numero_opcao = tk.StringVar(master=self.raiz)
+        self.entrada = ttk.Entry(terminal, textvariable=self.numero_opcao)
+        self.numero_opcao.trace_add("write", self.mostrar_detalhe_digitado)
         self.entrada.pack(fill="x")
         self.entrada.bind("<Return>", self.enviar)
         self.aviso = ttk.Label(terminal)
@@ -133,8 +142,9 @@ class Janela:
             highlightbackground=self.cor_moldura_inimigo, highlightcolor=self.cor_moldura_inimigo,
         )
         self.moldura_inimigo.pack(fill="x")
-        inimigo = ttk.LabelFrame(self.moldura_inimigo, text="Inimigo", padding=10)
-        inimigo.pack(fill="x")
+        self.painel_inimigo = ttk.LabelFrame(self.moldura_inimigo, text="Inimigo", padding=10)
+        self.painel_inimigo.pack(fill="x")
+        inimigo = self.painel_inimigo
         self.retrato = ttk.Label(inimigo)
         ficha_inimigo = ttk.Frame(inimigo)
         ficha_inimigo.pack(side="left", fill="both", expand=True)
@@ -249,6 +259,27 @@ class Janela:
         self.rolagem_acoes.yview_scroll(passos, "units")
         return "break"
 
+    def ajustar_detalhe_opcao(self, evento: tk.Event) -> None:
+        self.detalhe_opcao.config(wraplength=max(1, evento.width - 20))
+
+    def mostrar_detalhe_opcao(self, opcao: Opcao | None, _evento: tk.Event | None = None) -> None:
+        texto = "Passe o mouse sobre uma opção ou digite seu número."
+        cor = "#475569"
+        if opcao is not None:
+            texto = opcao.texto
+            if opcao.detalhe:
+                texto += f"\n{opcao.detalhe}"
+            cor = CORES_ROTULO_RARIDADE.get(opcao.raridade, cor)
+        self.detalhe_opcao.config(text=texto, foreground=cor)
+
+    def mostrar_detalhe_digitado(self, *_args: str) -> None:
+        numero = self.numero_opcao.get().strip()
+        opcao = next(
+            (opcao for indice, opcao in enumerate(self.jogo.opcoes, 1) if str(indice) == numero),
+            None,
+        )
+        self.mostrar_detalhe_opcao(opcao)
+
     def enviar(self, _evento: tk.Event) -> None:
         self.escolher(self.entrada.get().strip())
 
@@ -294,17 +325,16 @@ class Janela:
             ttk.Label(self.acoes, text="Vez do adversário…").pack(anchor="w")
         for numero, opcao in enumerate(self.jogo.opcoes, 1):
             estado = "normal" if opcao.habilitada and not self.jogo.prova_pendente else "disabled"
-            linha = ttk.Frame(self.acoes)
-            linha.pack(fill="x", pady=1)
-            ttk.Button(
-                linha, text=f"{numero}. {opcao.texto}", state=estado,
+            botao = ttk.Button(
+                self.acoes, text=f"{numero}. {opcao.texto}", state=estado,
                 command=partial(self.escolher, str(numero)),
-            ).pack(side="left", fill="x", expand=True)
-            if opcao.detalhe:
-                ttk.Label(linha, text=opcao.detalhe, wraplength=180,
-                          foreground=CORES_ROTULO_RARIDADE.get(opcao.raridade, "#435168")
-                          ).pack(side="right", padx=(6, 1))
+            )
+            botao.pack(fill="x", pady=1)
+            mostrar = partial(self.mostrar_detalhe_opcao, opcao)
+            botao.bind("<Enter>", mostrar)
+            botao.bind("<FocusIn>", mostrar)
         self.rolagem_acoes.yview_moveto(0)
+        self.mostrar_detalhe_digitado()
 
         estado = "normal" if self.jogo.mundo.pode_navegar else "disabled"
         for botao in self.destinos.values():
@@ -355,11 +385,15 @@ class Janela:
     def flash_critico(self) -> None:
         if self.timer_critico is not None:
             self.raiz.after_cancel(self.timer_critico)
-        self.moldura_inimigo.config(highlightbackground="#ffffff", highlightcolor="#ffffff")
+        self.moldura_inimigo.config(
+            highlightbackground=COR_FLASH_CRITICO, highlightcolor=COR_FLASH_CRITICO,
+        )
+        self.painel_inimigo.config(text="Inimigo · CRÍTICO!")
         self.timer_critico = self.raiz.after(DURACAO_FLASH_CRITICO_MS, self.encerrar_flash_critico)
 
     def encerrar_flash_critico(self) -> None:
         self.timer_critico = None
+        self.painel_inimigo.config(text="Inimigo")
         self.moldura_inimigo.config(
             highlightbackground=self.cor_moldura_inimigo, highlightcolor=self.cor_moldura_inimigo,
         )

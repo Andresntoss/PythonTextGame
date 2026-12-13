@@ -12,7 +12,8 @@ from tests import test_jogo
 from valdorna.nucleo.combate import Combate, calcular_dano
 from valdorna.nucleo.inimigos import criar_inimigo
 from valdorna.persistencia.salvamento import ErroDeSave, Salvamento
-from valdorna.ui.janela import Janela
+from valdorna.jogo import Opcao
+from valdorna.ui.janela import COR_FLASH_CRITICO, Janela
 
 
 class TesteRegressoesV6(unittest.TestCase):
@@ -57,7 +58,7 @@ class TesteRegressoesV6(unittest.TestCase):
 
     def test_flash_critico_restabelece_a_cor_sem_mudar_o_tamanho(self) -> None:
         janela = SimpleNamespace(
-            raiz=Mock(), moldura_inimigo=Mock(), cor_moldura_inimigo="cinza",
+            raiz=Mock(), moldura_inimigo=Mock(), painel_inimigo=Mock(), cor_moldura_inimigo="cinza",
             timer_critico=None,
         )
         janela.encerrar_flash_critico = lambda: Janela.encerrar_flash_critico(janela)
@@ -66,13 +67,34 @@ class TesteRegressoesV6(unittest.TestCase):
         Janela.flash_critico(janela)
         janela.raiz.after_cancel.assert_called_once_with("primeiro")
         janela.moldura_inimigo.config.assert_called_with(
-            highlightbackground="#ffffff", highlightcolor="#ffffff",
+            highlightbackground=COR_FLASH_CRITICO, highlightcolor=COR_FLASH_CRITICO,
         )
+        janela.painel_inimigo.config.assert_called_with(text="Inimigo · CRÍTICO!")
         janela.encerrar_flash_critico()
+        janela.painel_inimigo.config.assert_called_with(text="Inimigo")
         janela.moldura_inimigo.config.assert_called_with(
             highlightbackground="cinza", highlightcolor="cinza",
         )
         self.assertIsNone(janela.timer_critico)
+
+    def test_detalhe_por_numero_inclui_opcao_bloqueada(self) -> None:
+        executar = Mock()
+        bloqueada = Opcao("Lv 11–30", executar, False, "Conclua o primeiro marco.")
+        janela = SimpleNamespace(
+            detalhe_opcao=Mock(),
+            numero_opcao=Mock(),
+            jogo=SimpleNamespace(opcoes=[bloqueada]),
+        )
+        janela.mostrar_detalhe_opcao = lambda opcao: Janela.mostrar_detalhe_opcao(janela, opcao)
+        janela.numero_opcao.get.return_value = "1"
+        Janela.mostrar_detalhe_digitado(janela)
+        janela.detalhe_opcao.config.assert_called_with(
+            text="Lv 11–30\nConclua o primeiro marco.", foreground="#475569",
+        )
+        executar.assert_not_called()
+        janela.numero_opcao.get.return_value = "2"
+        Janela.mostrar_detalhe_digitado(janela)
+        self.assertIn("Passe o mouse", janela.detalhe_opcao.config.call_args.kwargs["text"])
 
     def test_bardo_em_primeiro_inclusive_depois_de_tocar(self) -> None:
         jogo = test_jogo.TesteJogo().escapar()
