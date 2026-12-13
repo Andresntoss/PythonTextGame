@@ -44,6 +44,7 @@ class Jogo:
         self.historico: list[str] = []
         self.cores: list[str] = []
         self.sons: list[str] = []
+        self.criticos_do_jogador = 0
         self.local = "Prólogo"
         self.local_apresentado = ""
         self.trilha = "journey"
@@ -286,6 +287,8 @@ class Jogo:
             self.narrar(mensagem, cor)
         for efeito in combate.efeitos[inicio_efeitos:]:
             self.som(efeito)
+            if efeito == "critico" and not combate.dado_inimigo_exibido:
+                self.criticos_do_jogador += 1
 
     def finalizar_combate(self) -> None:
         destino = self.ao_vencer if self.personagem.vida else self.ao_morrer

@@ -17,6 +17,7 @@ from valdorna.persistencia.salvamento import ErroDeSave, SLOTS, Salvamento
 
 
 INTERVALO_ADVERSARIO_MS = 700
+DURACAO_FLASH_CRITICO_MS = 125
 CORES_RARIDADE = {
     "Comum": "#f4f1eb",
     "Incomum": "#8dbbff",
@@ -47,6 +48,8 @@ class Janela:
         self.mensagens = 0
         self.mortes_exibidas = jogo.mortes
         self.timer_flash: str | None = None
+        self.timer_critico: str | None = None
+        self.criticos_exibidos = jogo.criticos_do_jogador
         self.timer_adversario: str | None = None
         self.saves = saves or Salvamento()
         self.audio = Audio()
@@ -124,7 +127,13 @@ class Janela:
         self.aviso.pack(anchor="w")
 
     def montar_navegacao(self, painel: ttk.Frame) -> None:
-        inimigo = ttk.LabelFrame(painel, text="Inimigo", padding=10)
+        self.moldura_inimigo = tk.Frame(painel, highlightthickness=2, borderwidth=0)
+        self.cor_moldura_inimigo = self.moldura_inimigo.cget("background")
+        self.moldura_inimigo.config(
+            highlightbackground=self.cor_moldura_inimigo, highlightcolor=self.cor_moldura_inimigo,
+        )
+        self.moldura_inimigo.pack(fill="x")
+        inimigo = ttk.LabelFrame(self.moldura_inimigo, text="Inimigo", padding=10)
         inimigo.pack(fill="x")
         self.retrato = ttk.Label(inimigo)
         ficha_inimigo = ttk.Frame(inimigo)
@@ -308,6 +317,9 @@ class Janela:
             self.audio.tocar(evento)
         self.jogo.sons.clear()
         self.atualizar_inimigo()
+        if self.criticos_exibidos != self.jogo.criticos_do_jogador:
+            self.criticos_exibidos = self.jogo.criticos_do_jogador
+            self.flash_critico()
         self.atualizar_personagem()
         self.resumo_contrato.config(text=self.jogo.mundo.cidade.resumo_contrato())
         self.painel_dado.atualizar()
@@ -339,6 +351,18 @@ class Janela:
         self.timer_adversario = None
         self.jogo.avancar_resposta_adversario()
         self.atualizar()
+
+    def flash_critico(self) -> None:
+        if self.timer_critico is not None:
+            self.raiz.after_cancel(self.timer_critico)
+        self.moldura_inimigo.config(highlightbackground="#ffffff", highlightcolor="#ffffff")
+        self.timer_critico = self.raiz.after(DURACAO_FLASH_CRITICO_MS, self.encerrar_flash_critico)
+
+    def encerrar_flash_critico(self) -> None:
+        self.timer_critico = None
+        self.moldura_inimigo.config(
+            highlightbackground=self.cor_moldura_inimigo, highlightcolor=self.cor_moldura_inimigo,
+        )
 
     def flash_morte(self) -> None:
         if self.timer_flash is not None:
@@ -488,6 +512,8 @@ class Janela:
     def fechar(self) -> None:
         if self.timer_adversario is not None:
             self.raiz.after_cancel(self.timer_adversario)
+        if self.timer_critico is not None:
+            self.raiz.after_cancel(self.timer_critico)
         self.audio.fechar()
         self.raiz.destroy()
 

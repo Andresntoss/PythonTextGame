@@ -40,6 +40,40 @@ class TesteRegressoesV6(unittest.TestCase):
             jogo.mundo.concluir_expedicao(expedicao)
         self.assertEqual((p.xp - xp, p.mochila["Fibra"]), (10, 2))
 
+    def test_flash_critico_pertence_ao_jogador(self) -> None:
+        jogo = test_jogo.TesteJogo().escapar()
+        roll = test_jogo.SorteioPrevisivel()
+        roll.randint = lambda *_: 20
+        p = jogo.personagem
+        alvo = criar_inimigo("Teste", 2, 300, 0)
+        combate = Combate(p, alvo, roll)
+        mensagens = combate.vez_do_jogador("Ataque fraco")
+        jogo.narrar_turno(combate, mensagens)
+        self.assertEqual(jogo.criticos_do_jogador, 1)
+        efeitos_anteriores = len(combate.efeitos)
+        jogo.narrar_turno(combate, combate.vez_do_adversario(), efeitos_anteriores)
+        self.assertEqual(jogo.criticos_do_jogador, 1)
+        self.assertEqual(jogo.sons.count("critico"), 2)
+
+    def test_flash_critico_restabelece_a_cor_sem_mudar_o_tamanho(self) -> None:
+        janela = SimpleNamespace(
+            raiz=Mock(), moldura_inimigo=Mock(), cor_moldura_inimigo="cinza",
+            timer_critico=None,
+        )
+        janela.encerrar_flash_critico = lambda: Janela.encerrar_flash_critico(janela)
+        janela.raiz.after.side_effect = ["primeiro", "segundo"]
+        Janela.flash_critico(janela)
+        Janela.flash_critico(janela)
+        janela.raiz.after_cancel.assert_called_once_with("primeiro")
+        janela.moldura_inimigo.config.assert_called_with(
+            highlightbackground="#ffffff", highlightcolor="#ffffff",
+        )
+        janela.encerrar_flash_critico()
+        janela.moldura_inimigo.config.assert_called_with(
+            highlightbackground="cinza", highlightcolor="cinza",
+        )
+        self.assertIsNone(janela.timer_critico)
+
     def test_bardo_em_primeiro_inclusive_depois_de_tocar(self) -> None:
         jogo = test_jogo.TesteJogo().escapar()
         jogo.personagem.ouro = 1
