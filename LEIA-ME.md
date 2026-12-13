@@ -17,11 +17,11 @@ separados para silenciar música ou áudio de ambiente e efeitos.
 
 Na semana 4, procure a Caravana Mercante no menu de Valdorna. São cinco ofertas
 mensais, com uma unidade por vaga e estoque persistente no save. Cada vaga
-tem 80% de chance de oferecer mercadoria incomum com desconto,
-10% de oferecer material raro e 10% de oferecer equipamento modificado.
+tem 50% de chance de oferecer mercadoria incomum com desconto,
+20% de oferecer material raro e 30% de oferecer equipamento modificado.
 As duas últimas categorias custam três vezes o valor base.
 
-Armas podem receber crítico, dano físico ou XP de combate em expedições.
+Armas podem receber crítico, dano físico, XP de combate em expedições ou mana máxima.
 Armaduras podem receber esquiva, Vida, Mana ou Estamina máximas.
 As peças têm um modificador, com intensidade fraca, média ou forte.
 Equipar uma armadura aumenta o limite do recurso sem recuperar o valor atual.

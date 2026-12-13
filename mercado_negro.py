@@ -7,8 +7,8 @@ from itens import ITENS, MATERIAIS_RAROS, dados_item, separar_refino
 from modificadores import BASES_MODIFICAVEIS, gerar_modificado, separar_modificadores
 
 VAGAS_MERCADO_NEGRO = 5
-CHANCE_OFERTA_RARA = 10
-CHANCE_OFERTA_EQUIPAMENTO = 10
+CHANCE_OFERTA_RARA = 20
+CHANCE_OFERTA_EQUIPAMENTO = 30
 MULTIPLICADOR_PRECO = 3
 PERCENTUAL_PRECO_COMUM = 80
 EQUIPAMENTOS = tuple(base for bases in BASES_MODIFICAVEIS.values() for base in bases)

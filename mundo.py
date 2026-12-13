@@ -138,10 +138,10 @@ class Mundo:
 
     def achado_vendavel(self, item: str, continuar: Callable[[], None],
                          saque: Counter[str] | None = None) -> None:
-        if ITENS[item].categoria == "vendável" and self.jogo.sorteio.randrange(1000) < chance_duplicar(
-            self.p.atributos["SOR"]
-        ):
-            self.jogo.narrar(f"A Sorte trouxe duas unidades de {item}.", "ganho")
+        dados = ITENS[item]
+        if (dados.categoria == "vendável" and dados.raridade in ("Comum", "Incomum")
+                and self.jogo.sorteio.randrange(1000) < chance_duplicar(self.p.atributos["SOR"])):
+            self.jogo.narrar("Sua sorte dobrou o achado!", "ganho")
             continuar = partial(self.oferecer_achado, item, continuar, saque)
         self.oferecer_achado(item, continuar, saque)
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from balanceamento import (
     ESCALA_VIDA, ESTAMINA_MAXIMA, MANA_BASE, RECUPERACAO_MORTE_PERCENTUAL,
-    MANA_POR_DESCANSO, estamina_maxima, perda_xp, xp_proximo,
+    MANA_POR_DESCANSO, chance_critico, estamina_maxima, perda_xp, xp_proximo,
 )
 from itens import bonus_equipamento, dados_item, espacos_ocupados
 
@@ -86,10 +86,22 @@ class Personagem(Combatente):
         self.mana = self.mana_maxima
 
     @property
+    def chance_critico(self) -> int:
+        arma = dados_item(self.arma) if self.arma else None
+        return chance_critico(
+            self.atributos["SOR"], bonus_equipamento(self.arma, "Crítico"),
+            arma.multiplicador_critico if arma else 1,
+        )
+
+    @property
     def mana_maxima(self) -> int:
         if not self.adulto:
             return 0
-        return MANA_BASE + self.atributos["INT"] + bonus_equipamento(self.armadura, "Mana máxima")
+        arma = dados_item(self.arma) if self.arma else None
+        base = MANA_BASE + self.atributos["INT"] + bonus_equipamento(self.armadura, "Mana máxima")
+        return base * (arma.multiplicador_mana if arma else 1) + bonus_equipamento(
+            self.arma, "Mana máxima"
+        )
 
     def restaurar_mana(self, quantidade: int) -> int:
         ganho = min(quantidade, self.mana_maxima - self.mana)
@@ -178,5 +190,5 @@ class Personagem(Combatente):
             self.recalcular_vida()
             self.vida = min(self.vida, self.vida_maxima)
             self.estamina = min(self.estamina, self.estamina_maxima)
-            self.mana = min(self.mana, self.mana_maxima)
+        self.mana = min(self.mana, self.mana_maxima)
         return True

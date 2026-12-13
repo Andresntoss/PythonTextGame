@@ -4,7 +4,7 @@ import tkinter as tk
 from functools import partial
 from tkinter import ttk
 
-from balanceamento import ESCALA_VIDA, FURIA_MAXIMA, chance_critico, chance_duplicar, chance_esquiva
+from balanceamento import ESCALA_VIDA, FURIA_MAXIMA, chance_duplicar, chance_esquiva
 from guilda import regiao_contrato
 from itens import bonus_equipamento, dados_item
 
@@ -146,14 +146,16 @@ class Caracteristicas:
         p = self.jogo.personagem
         valor = p.atributos[codigo]
         esquiva = chance_esquiva(valor, bonus_equipamento(p.armadura, "Esquiva"))
-        critico = chance_critico(valor, bonus_equipamento(p.arma, "Crítico"))
+        arma = dados_item(p.arma) if p.arma else None
+        atributo_ataque = arma.atributo_ataque if arma else "FOR"
+        dano_base = f"+{ESCALA_VIDA * (valor // 2)} no dano físico base"
         return {
-            "FOR": f"+{ESCALA_VIDA * (valor // 2)} no dano físico base",
+            "FOR": dano_base if atributo_ataque == "FOR" else "Escala das armas de FOR",
             "AGI": f"{percentual(esquiva)} de esquiva",
             "VIT": f"{p.vida_maxima} PV máximos",
-            "INT": f"{p.mana_maxima} Mana máxima",
-            "DES": f"{p.estamina_maxima} estamina máxima",
-            "SOR": f"{percentual(critico)} crítico · {percentual(chance_duplicar(valor))} duplicação",
+            "INT": f"{p.mana_maxima} Mana máxima" + (f" · {dano_base}" if atributo_ataque == "INT" else ""),
+            "DES": f"{p.estamina_maxima} estamina máxima" + (f" · {dano_base}" if atributo_ataque == "DES" else ""),
+            "SOR": f"{percentual(p.chance_critico)} crítico · {percentual(chance_duplicar(valor))} duplicação",
         }[codigo]
 
     def atualizar(self) -> None:

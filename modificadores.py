@@ -3,17 +3,17 @@
 from random import Random
 
 BASES_MODIFICAVEIS = {
-    "arma": ("Espada simples", "Machado", "Lança", "Maça"),
+    "arma": ("Espada simples", "Machado", "Lança", "Maça", "Adagas duplas", "Cajado Arcano"),
     "armadura": ("Gibão acolchoado", "Colete de couro", "Peitoral de placa"),
 }
 MODIFICADORES = {
-    "Crítico": ("arma", " p.p.", (2, 4, 6)),
-    "Dano físico": ("arma", "%", (3, 5, 7)),
-    "XP de combate": ("arma", "%", (4, 7, 10)),
-    "Esquiva": ("armadura", " p.p.", (2, 4, 6)),
-    "Vida máxima": ("armadura", " PV", (20, 30, 40)),
-    "Mana máxima": ("armadura", "", (1, 3, 5)),
-    "Estamina máxima": ("armadura", "", (5, 8, 12)),
+    "Crítico": (("arma",), " p.p.", (2, 4, 6)),
+    "Dano físico": (("arma",), "%", (3, 5, 7)),
+    "XP de combate": (("arma",), "%", (4, 7, 10)),
+    "Esquiva": (("armadura",), " p.p.", (2, 4, 6)),
+    "Vida máxima": (("armadura",), " PV", (20, 30, 40)),
+    "Mana máxima": (("arma", "armadura"), "", (1, 3, 5)),
+    "Estamina máxima": (("armadura",), "", (5, 8, 12)),
 }
 PESOS_INTENSIDADE = (60, 30, 10)
 LIMITE_MODIFICADORES = 1
@@ -34,7 +34,7 @@ def separar_modificadores(peca: str) -> tuple[str, tuple[tuple[str, int], ...]]:
         raise KeyError(peca)
     permitidos = {
         rotulo(efeito, valor): (efeito, valor)
-        for efeito, (tipo, _, valores) in MODIFICADORES.items() if tipo == categoria
+        for efeito, (tipos, _, valores) in MODIFICADORES.items() if categoria in tipos
         for valor in valores
     }
     bonus = tuple(permitidos[texto] for texto in rotulos)
@@ -46,7 +46,7 @@ def separar_modificadores(peca: str) -> tuple[str, tuple[tuple[str, int], ...]]:
 def gerar_modificado(base: str, sorteio: Random) -> str:
     categoria = next(tipo for tipo, bases in BASES_MODIFICAVEIS.items() if base in bases)
     efeito = sorteio.choice(tuple(
-        nome for nome, (tipo, _, _) in MODIFICADORES.items() if tipo == categoria
+        nome for nome, (tipos, _, _) in MODIFICADORES.items() if categoria in tipos
     ))
     valor = sorteio.choices(MODIFICADORES[efeito][2], weights=PESOS_INTENSIDADE)[0]
     return SEPARADOR.join((base, rotulo(efeito, valor)))

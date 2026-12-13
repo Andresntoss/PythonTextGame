@@ -19,6 +19,12 @@ class Item:
     magico: bool = False
     raridade: str = "Comum"
     compravel: bool = True
+    atributo_ataque: str = "FOR"
+    percentual_dano_fisico: int = 100
+    percentual_dano_final: int = 100
+    multiplicador_critico: int = 1
+    multiplicador_mana: int = 1
+    escudo_por_int: int = 0
 
 
 ITENS = {
@@ -31,6 +37,14 @@ ITENS = {
     ),
     "Lança": Item("arma", 18, dano="Perfurante", golpe="Investida", bonus=15),
     "Maça": Item("arma", 22, dano="Contundente", golpe="Ataque forte", bonus=20),
+    "Adagas duplas": Item(
+        "arma", 22, dano="Perfurante", atributo_ataque="DES",
+        percentual_dano_final=90, multiplicador_critico=2,
+    ),
+    "Cajado Arcano": Item(
+        "arma", 30, dano="Contundente", magico=True, atributo_ataque="INT",
+        percentual_dano_fisico=70, multiplicador_mana=2, escudo_por_int=5,
+    ),
     "Gibão acolchoado": Item("armadura", 16, armadura="Pano"),
     "Colete de couro": Item("armadura", 20, armadura="Couro"),
     "Colete do Batedor": Item(

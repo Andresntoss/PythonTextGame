@@ -406,6 +406,42 @@ class Cidade:
     "mais inimigos usando couro; nas cavernas, pano; e na serra, placa. "
     "Só não se acostume demais com isso, porque um guardião pode aparecer "
     "vestindo algo diferente e quebrar essa lógica.»", self.conversar_armeiro)),
+            ("Espada simples", partial(
+                self.dica, "«A espada escala com FOR e causa dano cortante. "
+                "Ganha 10% de dano no Ataque fraco. Use contra pano e conte com "
+                "golpes curtos para recuperar estamina.»", self.conversar_armeiro)),
+            ("Machado", partial(
+                self.dica, "«O machado escala com FOR e causa dano cortante. "
+                "Ganha 20% de dano no Ataque forte. É bom contra pano e sofre contra placa.»",
+                self.conversar_armeiro)),
+            ("Lança", partial(
+                self.dica, "«A lança escala com FOR e causa dano perfurante. "
+                "Ganha 15% de dano na Investida. Couro cede bem, mas pano segura a ponta.»",
+                self.conversar_armeiro)),
+            ("Maça", partial(
+                self.dica, "«A maça escala com FOR e causa dano contundente. "
+                "Ganha 20% de dano no Ataque forte. Castiga placa e perde impacto contra couro.»",
+                self.conversar_armeiro)),
+            ("Tocha", partial(
+                self.dica, "«A tocha bate com FOR e causa dano contundente. "
+                "Serve também para iluminar certas travessias. O ferreiro não refina tochas.»",
+                self.conversar_armeiro)),
+            ("Adagas duplas", partial(
+                self.dica, "«As adagas causam dano perfurante e escalam com DES. "
+                "São fortes contra couro e fracas contra pano. Enquanto equipadas, "
+                "reduzem em 10% o dano final que você causa, inclusive críticos e magias. "
+                "Dobram a chance de crítico dada pela SOR, com teto de 50%. "
+                "Some o bônus de crítico da arma depois de dobrar a chance da SOR, "
+                "respeitando o mesmo teto. O 20 natural continua sendo crítico.»",
+                self.conversar_armeiro)),
+            ("Cajado Arcano", partial(
+                self.dica, "«O cajado bate com INT e causa dano contundente. "
+                "Os golpes físicos causam 30% menos dano. Suas magias mantêm seu poder. "
+                "O cajado dobra sua mana máxima antes de somar o bônus da própria arma, "
+                "e equipá-lo não recupera mana. A cada luta, você recebe 5 pontos de escudo "
+                "por ponto de INT. Depois da defesa e do Véu, ele absorve até metade do "
+                "dano de cada golpe, enquanto houver escudo. Só o escudo se recompõe "
+                "ao entrar em outra luta.»", self.conversar_armeiro)),
             ("Voltar ao Armeiro", self.armeiro),
         )
 

@@ -7,7 +7,7 @@ from balanceamento import (
     ACOES_BASICAS, ACOES_COMBATE, CHANCE_DERRUBAR, DEFESA_PERCENTUAL,
     DANO_CRITICO_PERCENTUAL, ESCALA_VIDA, FURIA_MAXIMA, FURIA_POR_GOLPE,
     D20_FALHA_PERCENTUAL, D20_MARGEM_PERCENTUAL, D20_NEUTRO,
-    chance_critico, chance_esquiva,
+    chance_esquiva,
     RECUPERACAO_ESTAMINA, VANTAGENS,
 )
 from itens import bonus_equipamento, dados_item, separar_refino
@@ -21,9 +21,9 @@ def calcular_dano(
 ) -> int:
     magia = MAGIAS.get(acao)
     base = magia.base_dano if magia else ACOES_COMBATE[acao][1]
-    atributo = magia.atributo if magia else "FOR"
-    dano = ESCALA_VIDA * (base + atacante.atributos[atributo] // 2)
     arma = dados_item(atacante.arma) if atacante.arma and not magia else None
+    atributo = magia.atributo if magia else (arma.atributo_ataque if arma else "FOR")
+    dano = ESCALA_VIDA * (base + atacante.atributos[atributo] // 2)
     if arma and atacante.arma:
         dano += 2 * separar_refino(atacante.arma)[1]
     armadura = alvo.tipo_protecao
@@ -32,8 +32,9 @@ def calcular_dano(
     bonus = arma.bonus if arma and arma.golpe == acao else 0
     defesa = 100 - DEFESA_PERCENTUAL if defendendo else 100
     modificador = bonus_equipamento(atacante.arma, "Dano físico") if arma else 0
-    dano = dano * (100 + bonus) * (100 + modificador) * vantagem * defesa
-    return max(1, (dano + 50_000_000) // 100_000_000)
+    percentual = arma.percentual_dano_fisico if arma else 100
+    dano = dano * (100 + bonus) * (100 + modificador) * vantagem * defesa * percentual
+    return max(1, (dano + 5_000_000_000) // 10_000_000_000)
 
 
 class Combate:
@@ -49,6 +50,9 @@ class Combate:
         self.rolagens: list[tuple[str, int]] = []
         self.veu = 0
         self.veneno = 0
+        arma = dados_item(jogador.arma) if jogador.arma else None
+        self.escudo_maximo = jogador.atributos["INT"] * arma.escudo_por_int if arma else 0
+        self.escudo = self.escudo_maximo
         self.efeitos_encerrados: list[str] = []
         self.acao_prevista = self.escolher_inimigo()
         self.acao_jogador_pendente: str | None = None
@@ -155,8 +159,15 @@ class Combate:
             return []
         turno = self.turno_efeito("Veneno", self.veneno)
         self.veneno = self.consumir_turno_efeito("Veneno", self.veneno)
-        dano = self.inimigo.sofrer_dano(VENENO_BASE + self.jogador.atributos["INT"])
+        dano = self.dano_final(self.jogador, VENENO_BASE + self.jogador.atributos["INT"])
+        dano = self.inimigo.sofrer_dano(dano)
         return [f"Veneno ativo · turno {turno}. {self.inimigo.nome} perde {dano} de vida."]
+
+    @staticmethod
+    def dano_final(ator: Combatente, dano: int) -> int:
+        arma = dados_item(ator.arma) if ator.arma else None
+        percentual = arma.percentual_dano_final if arma else 100
+        return max(1, (dano * percentual + 50) // 100)
 
     def executar(
         self, ator: Combatente, alvo: Combatente, acao: str, resposta: str
@@ -231,9 +242,7 @@ class Combate:
         dano = calcular_dano(ator, alvo, acao, resposta == "Defender")
         critico = dado == 20 or (
             2 <= dado <= 19 and ator is self.jogador
-            and self.sorteio.randrange(1000) < chance_critico(
-                ator.atributos["SOR"], bonus_equipamento(ator.arma, "Crítico")
-            )
+            and self.sorteio.randrange(1000) < self.jogador.chance_critico
         )
         if critico:
             fator = DANO_CRITICO_PERCENTUAL
@@ -244,6 +253,12 @@ class Combate:
         dano = max(1, (dano * fator + 50) // 100)
         if alvo is self.jogador and self.veu:
             dano = max(1, dano * (100 - REDUCAO_VEU_PERCENTUAL) // 100)
+        dano = self.dano_final(ator, dano)
+        absorvido = 0
+        if alvo is self.jogador:
+            absorvido = min(self.escudo, dano // 2)
+            self.escudo -= absorvido
+            dano -= absorvido
         efeito = "critico" if critico else "defesa" if resposta == "Defender" else "ataque"
         self.efeitos.append(efeito)
         dano = alvo.sofrer_dano(dano)
@@ -256,7 +271,10 @@ class Combate:
                 self.jogador.furia = nova_furia
         derrubou = bool(alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR)
         prefixo = "Crítico! " if critico else ""
-        yield f"{prefixo}{alvo.nome} perde {dano} de vida.", not (furia_cheia or derrubou)
+        mensagem = f"{prefixo}{alvo.nome} perde {dano} de vida."
+        if absorvido:
+            mensagem += f" O escudo arcano absorve {absorvido} ({self.escudo}/{self.escudo_maximo})."
+        yield mensagem, not (furia_cheia or derrubou)
         if furia_cheia:
             self.jogador.furia = FURIA_MAXIMA
             self.efeitos.append("furia")

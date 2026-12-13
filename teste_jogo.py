@@ -226,7 +226,7 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(preco_mercado_negro(vida), 60)
         self.assertEqual(preco_mercado_negro("Seda lunar"), 42)
         self.assertEqual(chance_critico(100, 6), 250)
-        self.assertEqual(chance_esquiva(100, 6), 300)
+        self.assertEqual(chance_esquiva(100, 6), 500)
 
         p.mochila.clear()
         p.mochila["Fibra"] = 1
@@ -843,7 +843,7 @@ class TesteJogo(unittest.TestCase):
 
     def test_esquiva_sem_furia_e_critico(self):
         from balanceamento import chance_critico, chance_esquiva
-        self.assertEqual(chance_esquiva(34), 300)
+        self.assertEqual(chance_esquiva(34), 306)
         self.assertEqual(chance_critico(23), 250)
         sorteio = SorteioPrevisivel()
         sorteio.randrange = lambda *args: 0

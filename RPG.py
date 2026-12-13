@@ -379,7 +379,11 @@ class Janela:
             mostrar_barras(self.barras, p)
             atributos = [f"{sigla} {valor}" for sigla, valor in p.atributos.items()]
             self.atributos_ficha.config(text="   ".join(atributos[:3]) + "\n" + "   ".join(atributos[3:]))
-            self.equipamento_ficha.config(text=f"Arma · {p.arma or 'Desarmado'}\nArmadura · {p.armadura or 'Nenhuma'}")
+            equipamento = f"Arma · {p.arma or 'Desarmado'}\nArmadura · {p.armadura or 'Nenhuma'}"
+            combate = self.jogo.combate
+            if combate and combate.escudo_maximo:
+                equipamento += f"\nEscudo arcano · {combate.escudo}/{combate.escudo_maximo}"
+            self.equipamento_ficha.config(text=equipamento)
             self.recursos_ficha.config(text=f"Ouro {p.ouro} · Banco {p.banco}\n{self.jogo.mundo.calendario.data}")
         else:
             self.status_ficha.pack_forget()
