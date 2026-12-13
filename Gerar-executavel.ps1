@@ -1,17 +1,15 @@
-param([string]$Destino = (Join-Path (Split-Path -Parent $PSScriptRoot) "RPG-v4.1-executavel"))
+param([string]$Destino = (Join-Path (Split-Path -Parent $PSScriptRoot) "Valdorna-V6-executavel"))
 
 $ErrorActionPreference = "Stop"
 $Saida = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destino)
 Push-Location $PSScriptRoot
 try {
     $Argumentos = @(
-        "--noconfirm", "--windowed", "--onedir", "--name", "RPGDeTexto",
+        "--noconfirm", "--windowed", "--onedir", "--name", "Valdorna",
         "--workpath", (Join-Path $Saida "build"),
         "--distpath", (Join-Path $Saida "dist"),
         "--specpath", $Saida,
-        "--add-data", ((Join-Path $PSScriptRoot "sons") + ":sons"),
-        "--add-data", ((Join-Path $PSScriptRoot "arte_dado") + ":arte_dado"),
-        "--add-data", ((Join-Path $PSScriptRoot "retratos") + ":retratos"),
+        "--add-data", ((Join-Path $PSScriptRoot "assets") + ":assets"),
         (Join-Path $PSScriptRoot "RPG.py")
     )
     python -m PyInstaller @Argumentos
