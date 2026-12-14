@@ -1,0 +1,306 @@
+diff --git a/tests/test_regressoes_v6.py b/tests/test_regressoes_v6.py
+index c95a499..02a87aa 100644
+--- a/tests/test_regressoes_v6.py
++++ b/tests/test_regressoes_v6.py
+@@ -58,8 +58,8 @@ class TesteRegressoesV6(unittest.TestCase):
+ 
+     def test_flash_critico_restabelece_a_cor_sem_mudar_o_tamanho(self) -> None:
+         janela = SimpleNamespace(
+-            raiz=Mock(), moldura_inimigo=Mock(), painel_inimigo=Mock(), cor_moldura_inimigo="cinza",
+-            timer_critico=None,
++            raiz=Mock(), moldura_inimigo=Mock(), texto_critico=Mock(),
++            cor_moldura_inimigo="cinza", timer_critico=None,
+         )
+         janela.encerrar_flash_critico = lambda: Janela.encerrar_flash_critico(janela)
+         janela.raiz.after.side_effect = ["primeiro", "segundo"]
+@@ -69,9 +69,9 @@ class TesteRegressoesV6(unittest.TestCase):
+         janela.moldura_inimigo.config.assert_called_with(
+             highlightbackground=COR_FLASH_CRITICO, highlightcolor=COR_FLASH_CRITICO,
+         )
+-        janela.painel_inimigo.config.assert_called_with(text="Inimigo · CRÍTICO!")
++        janela.texto_critico.place.assert_called_with(relx=0.5, rely=0.5, anchor="center")
+         janela.encerrar_flash_critico()
+-        janela.painel_inimigo.config.assert_called_with(text="Inimigo")
++        janela.texto_critico.place_forget.assert_called_once_with()
+         janela.moldura_inimigo.config.assert_called_with(
+             highlightbackground="cinza", highlightcolor="cinza",
+         )
+diff --git a/valdorna/ui/audio.py b/valdorna/ui/audio.py
+index a644dd2..d59a6f7 100644
+--- a/valdorna/ui/audio.py
++++ b/valdorna/ui/audio.py
+@@ -38,6 +38,8 @@ class Audio:
+     def __init__(self) -> None:
+         self.mudo = False
+         self.musica_muda = False
++        self.volume = 100
++        self.volume_musica = 100
+         self.disponivel = False
+         self.local = ""
+         self.trilha = ""
+@@ -59,13 +61,39 @@ class Audio:
+             self.efeitos = {
+                 evento: self.carregar(mixer, faixa) for evento, faixa in faixas.items()
+             }
+-            for efeito in self.efeitos.values():
+-                efeito.set_volume(0.24)
+             self.mixer = mixer
+             self.disponivel = True
++            self.ajustar_volume(self.volume)
+         except (OSError, error):
+             mixer.quit()
+ 
++    def ajustar_volume(self, percentual: int) -> None:
++        """Escala a mixagem de todos os canais pelo volume geral."""
++        self.volume = max(0, min(100, percentual))
++        if not self.disponivel:
++            return
++        for efeito in self.efeitos.values():
++            efeito.set_volume(self._intensidade(0.24))
++        self.bardo.set_volume(self._intensidade(0.42))
++        self._ajustar_ambiente()
++        self._aplicar_volume_musica()
++
++    def ajustar_volume_musica(self, percentual: int) -> None:
++        """Ajusta somente a trilha, dentro do volume geral."""
++        self.volume_musica = max(0, min(100, percentual))
++        if self.disponivel:
++            self._aplicar_volume_musica()
++
++    def _aplicar_volume_musica(self) -> None:
++        self.mixer.music.set_volume(self._intensidade(0.23) * self.volume_musica / 100)
++
++    def _intensidade(self, base: float) -> float:
++        return base * self.volume / 100
++
++    def _ajustar_ambiente(self) -> None:
++        base = 0.10 if self.bardo.get_busy() else 0.22
++        self.ambiente.set_volume(self._intensidade(base))
++
+     @staticmethod
+     def carregar(mixer, faixa: str):
+         return mixer.Sound(str(SONS / f"{faixa}.ogg"))
+@@ -77,7 +105,7 @@ class Audio:
+         if local == "Taverna" and not self.mudo:
+             self.prazo_saida = None
+             self.ambiente.stop()
+-            self.ambiente.set_volume(0.22)
++            self.ambiente.set_volume(self._intensidade(0.22))
+             self.ambiente.play(self.faixa_taverna, loops=-1, fade_ms=500)
+         else:
+             self.ambiente.fadeout(500)
+@@ -96,15 +124,15 @@ class Audio:
+             self.mixer.music.stop()
+             return
+         self.mixer.music.load(str(caminho))
+-        self.mixer.music.set_volume(0.23)
++        self._aplicar_volume_musica()
+         self.mixer.music.play(-1, fade_ms=500)
+ 
+     def tocar(self, evento: str) -> None:
+         if not self.disponivel or self.mudo:
+             return
+         if evento == "bardo" and self.local == "Taverna":
+-            self.ambiente.set_volume(0.10)
+-            self.bardo.set_volume(0.42)
++            self.ambiente.set_volume(self._intensidade(0.10))
++            self.bardo.set_volume(self._intensidade(0.42))
+             self.bardo.play(self.sorteio.choice(self.repertorio))
+         elif evento in self.efeitos:
+             self.efeitos[evento].play()
+@@ -117,7 +145,7 @@ class Audio:
+             self.bardo.stop()
+             self.prazo_saida = None
+         if self.local == "Taverna" and not self.bardo.get_busy():
+-            self.ambiente.set_volume(0.22)
++            self.ambiente.set_volume(self._intensidade(0.22))
+ 
+     def alternar_mudo(self) -> None:
+         if not self.disponivel:
+diff --git a/valdorna/ui/ficha_visual.py b/valdorna/ui/ficha_visual.py
+index b8ab757..69f306f 100644
+--- a/valdorna/ui/ficha_visual.py
++++ b/valdorna/ui/ficha_visual.py
+@@ -92,8 +92,12 @@ class Caracteristicas:
+         base.pack(fill="both", expand=True)
+         self.rodape = ttk.LabelFrame(base, text="Leitura do atributo", padding=9)
+         self.rodape.pack(side="bottom", fill="x", pady=(10, 0))
+-        self.dica = ttk.Label(self.rodape, justify="left", wraplength=398, width=45)
+-        self.dica.pack(anchor="w")
++        self.dica = tk.Message(
++            self.rodape, font="TkDefaultFont", justify="left", anchor="w",
++            width=398, padx=0, pady=0,
++        )
++        self.dica.pack(fill="x")
++        self.rodape.bind("<Configure>", self.ajustar_leitura_atributo)
+         self.canvas = tk.Canvas(base, highlightthickness=0, borderwidth=0)
+         barra = ttk.Scrollbar(base, command=self.canvas.yview)
+         barra.pack(side="right", fill="y")
+@@ -136,6 +140,11 @@ class Caracteristicas:
+         self.codigo = codigo
+         self.atualizar_dica()
+ 
++    def ajustar_leitura_atributo(self, evento: tk.Event) -> None:
++        largura = max(1, evento.width - 24)
++        if largura != int(self.dica.cget("width")):
++            self.dica.configure(width=largura)
++
+     def atualizar_dica(self) -> None:
+         nome, resumo = ATRIBUTOS[self.codigo]
+         p = self.jogo.personagem
+diff --git a/valdorna/ui/janela.py b/valdorna/ui/janela.py
+index 7d30693..7590714 100644
+--- a/valdorna/ui/janela.py
++++ b/valdorna/ui/janela.py
+@@ -1,7 +1,9 @@
+ """Interface de texto do RPG, com mouse e entrada numerada."""
+ 
+ import tkinter as tk
++from collections.abc import Callable
+ from functools import partial
++from tkinter import font as tkfont
+ from tkinter import messagebox, simpledialog, ttk
+ from tkinter.scrolledtext import ScrolledText
+ 
+@@ -56,6 +58,8 @@ class Janela:
+         self.timer_corvo: str | None = None
+         self.saves = saves or Salvamento()
+         self.audio = Audio()
++        self.janela_configuracoes: tk.Toplevel | None = None
++        self.fonte_terminal = tkfont.nametofont("TkFixedFont", root=raiz).copy()
+         self.retratos: dict[int, tk.PhotoImage] = {}
+         self.detalhes: Caracteristicas | None = None
+         raiz.title("Valdorna · V6")
+@@ -98,7 +102,7 @@ class Janela:
+     def montar_terminal(self, terminal: ttk.LabelFrame) -> None:
+         self.historico = ScrolledText(
+             terminal, wrap="word", height=10, width=30, state="disabled",
+-            font="TkFixedFont", bg="#172120", fg="#e9f2ed",
++            font=self.fonte_terminal, bg="#172120", fg="#e9f2ed",
+             padx=12, pady=10, relief="flat",
+         )
+         self.historico.pack(fill="both", expand=True)
+@@ -171,10 +175,9 @@ class Janela:
+             self.destinos[nome] = botao
+         self.botao_salvar = ttk.Button(painel, text="Salvar jogo", command=self.abrir_salvar)
+         self.botao_salvar.pack(fill="x", pady=(12, 4))
+-        self.botao_som = ttk.Button(painel, text="Silenciar áudio", command=self.alternar_audio)
+-        self.botao_som.pack(fill="x")
+-        self.botao_musica = ttk.Button(painel, text="Silenciar música", command=self.alternar_musica)
+-        self.botao_musica.pack(fill="x", pady=(4, 0))
++        ttk.Button(
++            painel, text="Configurações", command=self.abrir_configuracoes,
++        ).pack(fill="x")
+         rodape = ttk.Frame(painel)
+         rodape.pack(side="bottom", fill="x", pady=(10, 0))
+         contrato = ttk.LabelFrame(rodape, text="Contrato ativo", padding=(8, 5))
+@@ -183,9 +186,6 @@ class Janela:
+         self.resumo_contrato.pack(anchor="w")
+         self.painel_dado = PainelDado(rodape, self.jogo, self.atualizar, self.audio.tocar)
+         self.painel_dado.pack(fill="x")
+-        if not self.audio.disponivel:
+-            self.botao_som.config(text="Áudio indisponível", state="disabled")
+-            self.botao_musica.config(state="disabled")
+ 
+     def montar_personagem(self, painel: ttk.Frame) -> None:
+         ficha = ttk.LabelFrame(painel, text="Personagem", padding=10)
+@@ -580,15 +580,91 @@ class Janela:
+         self.jogo.som("save")
+         self.atualizar()
+ 
+-    def alternar_audio(self) -> None:
+-        self.audio.alternar_mudo()
+-        rotulo = "Ativar áudio" if self.audio.mudo else "Silenciar áudio"
+-        self.botao_som.config(text=rotulo)
++    def abrir_configuracoes(self) -> None:
++        if self.janela_configuracoes is not None and self.janela_configuracoes.winfo_exists():
++            self.janela_configuracoes.lift()
++            return
++
++        janela = tk.Toplevel(self.raiz)
++        self.janela_configuracoes = janela
++        janela.title("Configurações")
++        janela.transient(self.raiz)
++        janela.resizable(False, False)
++        painel = ttk.Frame(janela, padding=16)
++        painel.pack(fill="both", expand=True)
++        audio = ttk.LabelFrame(painel, text="Áudio", padding=8)
++        audio.pack(fill="x")
++        estado = "normal" if self.audio.disponivel else "disabled"
++
++        def botao_mudo(
++            ligado: str, desligado: str, esta_mudo: Callable[[], bool],
++            alternar: Callable[[], None],
++        ) -> None:
++            def acao() -> None:
++                alternar()
++                botao.config(text=desligado if esta_mudo() else ligado)
++
++            botao = ttk.Button(
++                audio, text=desligado if esta_mudo() else ligado, command=acao, state=estado,
++            )
++            botao.pack(fill="x", pady=2)
++
++        botao_mudo("Silenciar áudio", "Ativar áudio", lambda: self.audio.mudo,
++                   self.audio.alternar_mudo)
++        botao_mudo("Silenciar música", "Ativar música", lambda: self.audio.musica_muda,
++                   self.audio.alternar_musica)
++
++        self.barra_volume(audio, "Volume da música", self.audio.volume_musica,
++                          self.audio.ajustar_volume_musica)
++        self.barra_volume(audio, "Volume geral", self.audio.volume, self.audio.ajustar_volume)
++        if not self.audio.disponivel:
++            ttk.Label(audio, text="Áudio indisponível").pack(anchor="w")
++
++        letras = ttk.LabelFrame(painel, text="Letras do terminal", padding=8)
++        letras.pack(fill="x", pady=(8, 0))
++        tamanho = ttk.Label(letras, width=6, anchor="center")
++        diminuir = ttk.Button(letras, text="A−", width=5)
++        aumentar = ttk.Button(letras, text="A+", width=5)
++
++        def atualizar_fonte(delta: int = 0) -> None:
++            tamanho.config(text=str(self.ajustar_fonte_terminal(delta)))
++            atual = abs(int(self.fonte_terminal.cget("size")))
++            diminuir.state(["disabled" if atual == 8 else "!disabled"])
++            aumentar.state(["disabled" if atual == 28 else "!disabled"])
++
++        diminuir.config(command=partial(atualizar_fonte, -1))
++        aumentar.config(command=partial(atualizar_fonte, 1))
++        diminuir.pack(side="left")
++        tamanho.pack(side="left")
++        aumentar.pack(side="left")
++        atualizar_fonte()
++
++        ttk.Button(painel, text="Fechar", command=janela.destroy).pack(anchor="e", pady=(8, 0))
++
++    def barra_volume(
++        self, painel: ttk.LabelFrame, titulo: str, inicial: int, ajustar: Callable[[int], None],
++    ) -> None:
++        linha = ttk.LabelFrame(painel, text=titulo, padding=(6, 3))
++        linha.pack(fill="x", pady=3)
++        rotulo = ttk.Label(linha, text=f"{inicial}%", width=5)
++        rotulo.pack(side="right")
++
++        def atualizar(valor: str) -> None:
++            percentual = round(float(valor))
++            ajustar(percentual)
++            rotulo.config(text=f"{percentual}%")
++
++        barra = ttk.Scale(linha, from_=0, to=100, orient="horizontal", length=200, command=atualizar)
++        barra.set(inicial)
++        barra.pack(side="left", fill="x", expand=True)
++        if not self.audio.disponivel:
++            barra.state(["disabled"])
+ 
+-    def alternar_musica(self) -> None:
+-        self.audio.alternar_musica()
+-        rotulo = "Ativar música" if self.audio.musica_muda else "Silenciar música"
+-        self.botao_musica.config(text=rotulo)
++    def ajustar_fonte_terminal(self, delta: int) -> int:
++        atual = int(self.fonte_terminal.cget("size"))
++        tamanho = max(8, min(28, abs(atual) + delta))
++        self.fonte_terminal.configure(size=-tamanho if atual < 0 else tamanho)
++        return tamanho
+ 
+     def monitorar_audio(self) -> None:
+         self.audio.atualizar()

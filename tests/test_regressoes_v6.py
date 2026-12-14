@@ -58,8 +58,8 @@ class TesteRegressoesV6(unittest.TestCase):
 
     def test_flash_critico_restabelece_a_cor_sem_mudar_o_tamanho(self) -> None:
         janela = SimpleNamespace(
-            raiz=Mock(), moldura_inimigo=Mock(), painel_inimigo=Mock(), cor_moldura_inimigo="cinza",
-            timer_critico=None,
+            raiz=Mock(), moldura_inimigo=Mock(), texto_critico=Mock(),
+            cor_moldura_inimigo="cinza", timer_critico=None,
         )
         janela.encerrar_flash_critico = lambda: Janela.encerrar_flash_critico(janela)
         janela.raiz.after.side_effect = ["primeiro", "segundo"]
@@ -69,9 +69,9 @@ class TesteRegressoesV6(unittest.TestCase):
         janela.moldura_inimigo.config.assert_called_with(
             highlightbackground=COR_FLASH_CRITICO, highlightcolor=COR_FLASH_CRITICO,
         )
-        janela.painel_inimigo.config.assert_called_with(text="Inimigo · CRÍTICO!")
+        janela.texto_critico.place.assert_called_with(relx=0.5, rely=0.5, anchor="center")
         janela.encerrar_flash_critico()
-        janela.painel_inimigo.config.assert_called_with(text="Inimigo")
+        janela.texto_critico.place_forget.assert_called_once_with()
         janela.moldura_inimigo.config.assert_called_with(
             highlightbackground="cinza", highlightcolor="cinza",
         )

@@ -1,7 +1,9 @@
 """Interface de texto do RPG, com mouse e entrada numerada."""
 
 import tkinter as tk
+from collections.abc import Callable
 from functools import partial
+from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
@@ -56,6 +58,8 @@ class Janela:
         self.timer_corvo: str | None = None
         self.saves = saves or Salvamento()
         self.audio = Audio()
+        self.janela_configuracoes: tk.Toplevel | None = None
+        self.fonte_terminal = tkfont.nametofont("TkFixedFont", root=raiz).copy()
         self.retratos: dict[int, tk.PhotoImage] = {}
         self.detalhes: Caracteristicas | None = None
         raiz.title("Valdorna · V6")
@@ -98,7 +102,7 @@ class Janela:
     def montar_terminal(self, terminal: ttk.LabelFrame) -> None:
         self.historico = ScrolledText(
             terminal, wrap="word", height=10, width=30, state="disabled",
-            font="TkFixedFont", bg="#172120", fg="#e9f2ed",
+            font=self.fonte_terminal, bg="#172120", fg="#e9f2ed",
             padx=12, pady=10, relief="flat",
         )
         self.historico.pack(fill="both", expand=True)
@@ -171,10 +175,9 @@ class Janela:
             self.destinos[nome] = botao
         self.botao_salvar = ttk.Button(painel, text="Salvar jogo", command=self.abrir_salvar)
         self.botao_salvar.pack(fill="x", pady=(12, 4))
-        self.botao_som = ttk.Button(painel, text="Silenciar áudio", command=self.alternar_audio)
-        self.botao_som.pack(fill="x")
-        self.botao_musica = ttk.Button(painel, text="Silenciar música", command=self.alternar_musica)
-        self.botao_musica.pack(fill="x", pady=(4, 0))
+        ttk.Button(
+            painel, text="Configurações", command=self.abrir_configuracoes,
+        ).pack(fill="x")
         rodape = ttk.Frame(painel)
         rodape.pack(side="bottom", fill="x", pady=(10, 0))
         contrato = ttk.LabelFrame(rodape, text="Contrato ativo", padding=(8, 5))
@@ -183,9 +186,6 @@ class Janela:
         self.resumo_contrato.pack(anchor="w")
         self.painel_dado = PainelDado(rodape, self.jogo, self.atualizar, self.audio.tocar)
         self.painel_dado.pack(fill="x")
-        if not self.audio.disponivel:
-            self.botao_som.config(text="Áudio indisponível", state="disabled")
-            self.botao_musica.config(state="disabled")
 
     def montar_personagem(self, painel: ttk.Frame) -> None:
         ficha = ttk.LabelFrame(painel, text="Personagem", padding=10)
@@ -580,15 +580,91 @@ class Janela:
         self.jogo.som("save")
         self.atualizar()
 
-    def alternar_audio(self) -> None:
-        self.audio.alternar_mudo()
-        rotulo = "Ativar áudio" if self.audio.mudo else "Silenciar áudio"
-        self.botao_som.config(text=rotulo)
+    def abrir_configuracoes(self) -> None:
+        if self.janela_configuracoes is not None and self.janela_configuracoes.winfo_exists():
+            self.janela_configuracoes.lift()
+            return
 
-    def alternar_musica(self) -> None:
-        self.audio.alternar_musica()
-        rotulo = "Ativar música" if self.audio.musica_muda else "Silenciar música"
-        self.botao_musica.config(text=rotulo)
+        janela = tk.Toplevel(self.raiz)
+        self.janela_configuracoes = janela
+        janela.title("Configurações")
+        janela.transient(self.raiz)
+        janela.resizable(False, False)
+        painel = ttk.Frame(janela, padding=16)
+        painel.pack(fill="both", expand=True)
+        audio = ttk.LabelFrame(painel, text="Áudio", padding=8)
+        audio.pack(fill="x")
+        estado = "normal" if self.audio.disponivel else "disabled"
+
+        def botao_mudo(
+            ligado: str, desligado: str, esta_mudo: Callable[[], bool],
+            alternar: Callable[[], None],
+        ) -> None:
+            def acao() -> None:
+                alternar()
+                botao.config(text=desligado if esta_mudo() else ligado)
+
+            botao = ttk.Button(
+                audio, text=desligado if esta_mudo() else ligado, command=acao, state=estado,
+            )
+            botao.pack(fill="x", pady=2)
+
+        botao_mudo("Silenciar áudio", "Ativar áudio", lambda: self.audio.mudo,
+                   self.audio.alternar_mudo)
+        botao_mudo("Silenciar música", "Ativar música", lambda: self.audio.musica_muda,
+                   self.audio.alternar_musica)
+
+        self.barra_volume(audio, "Volume da música", self.audio.volume_musica,
+                          self.audio.ajustar_volume_musica)
+        self.barra_volume(audio, "Volume geral", self.audio.volume, self.audio.ajustar_volume)
+        if not self.audio.disponivel:
+            ttk.Label(audio, text="Áudio indisponível").pack(anchor="w")
+
+        letras = ttk.LabelFrame(painel, text="Letras do terminal", padding=8)
+        letras.pack(fill="x", pady=(8, 0))
+        tamanho = ttk.Label(letras, width=6, anchor="center")
+        diminuir = ttk.Button(letras, text="A−", width=5)
+        aumentar = ttk.Button(letras, text="A+", width=5)
+
+        def atualizar_fonte(delta: int = 0) -> None:
+            tamanho.config(text=str(self.ajustar_fonte_terminal(delta)))
+            atual = abs(int(self.fonte_terminal.cget("size")))
+            diminuir.state(["disabled" if atual == 8 else "!disabled"])
+            aumentar.state(["disabled" if atual == 28 else "!disabled"])
+
+        diminuir.config(command=partial(atualizar_fonte, -1))
+        aumentar.config(command=partial(atualizar_fonte, 1))
+        diminuir.pack(side="left")
+        tamanho.pack(side="left")
+        aumentar.pack(side="left")
+        atualizar_fonte()
+
+        ttk.Button(painel, text="Fechar", command=janela.destroy).pack(anchor="e", pady=(8, 0))
+
+    def barra_volume(
+        self, painel: ttk.LabelFrame, titulo: str, inicial: int, ajustar: Callable[[int], None],
+    ) -> None:
+        linha = ttk.LabelFrame(painel, text=titulo, padding=(6, 3))
+        linha.pack(fill="x", pady=3)
+        rotulo = ttk.Label(linha, text=f"{inicial}%", width=5)
+        rotulo.pack(side="right")
+
+        def atualizar(valor: str) -> None:
+            percentual = round(float(valor))
+            ajustar(percentual)
+            rotulo.config(text=f"{percentual}%")
+
+        barra = ttk.Scale(linha, from_=0, to=100, orient="horizontal", length=200, command=atualizar)
+        barra.set(inicial)
+        barra.pack(side="left", fill="x", expand=True)
+        if not self.audio.disponivel:
+            barra.state(["disabled"])
+
+    def ajustar_fonte_terminal(self, delta: int) -> int:
+        atual = int(self.fonte_terminal.cget("size"))
+        tamanho = max(8, min(28, abs(atual) + delta))
+        self.fonte_terminal.configure(size=-tamanho if atual < 0 else tamanho)
+        return tamanho
 
     def monitorar_audio(self) -> None:
         self.audio.atualizar()

@@ -92,8 +92,12 @@ class Caracteristicas:
         base.pack(fill="both", expand=True)
         self.rodape = ttk.LabelFrame(base, text="Leitura do atributo", padding=9)
         self.rodape.pack(side="bottom", fill="x", pady=(10, 0))
-        self.dica = ttk.Label(self.rodape, justify="left", wraplength=398, width=45)
-        self.dica.pack(anchor="w")
+        self.dica = tk.Message(
+            self.rodape, font="TkDefaultFont", justify="left", anchor="w",
+            width=398, padx=0, pady=0,
+        )
+        self.dica.pack(fill="x")
+        self.rodape.bind("<Configure>", self.ajustar_leitura_atributo)
         self.canvas = tk.Canvas(base, highlightthickness=0, borderwidth=0)
         barra = ttk.Scrollbar(base, command=self.canvas.yview)
         barra.pack(side="right", fill="y")
@@ -135,6 +139,11 @@ class Caracteristicas:
     def selecionar(self, codigo: str, _evento=None) -> None:
         self.codigo = codigo
         self.atualizar_dica()
+
+    def ajustar_leitura_atributo(self, evento: tk.Event) -> None:
+        largura = max(1, evento.width - 24)
+        if largura != int(self.dica.cget("width")):
+            self.dica.configure(width=largura)
 
     def atualizar_dica(self) -> None:
         nome, resumo = ATRIBUTOS[self.codigo]
