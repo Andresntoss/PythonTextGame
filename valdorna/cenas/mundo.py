@@ -4,10 +4,11 @@ from collections import Counter
 from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
+from dataclasses import replace
 
 from valdorna.regras.balanceamento import (
     CAPACIDADES_BAU, MELHORIAS_BAU, CHANCE_FORRAGEIO, CHANCE_MATERIAL_RARO, DESCANSOS_MENSAIS, FAIXAS,
-    MAX_FORRAGEIO, PRECO_MANTIMENTOS, chance_duplicar,
+    MAX_FORRAGEIO, PRECO_MANTIMENTOS, chance_duplicar,ESCALA_DANO, chance_esquiva
 )
 from valdorna.nucleo.calendario import Calendario
 from valdorna.cenas.cidade import Cidade
@@ -15,7 +16,7 @@ from valdorna.cenas.especiais import Especiais
 from valdorna.dados.conteudo import SITUACOES, Contrato
 from valdorna.nucleo.guilda import pertence_regiao
 from valdorna.cenas.expedicao import Expedicao
-from valdorna.dados.itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, dados_item
+from valdorna.dados.itens import ITENS, MATERIAIS_RAROS, TABELAS_FORRAGEIO, dados_item, bonus_equipamento, dados_arma
 from valdorna.nucleo.inventario import Pilha, distribuir_pilhas, espacos_ocupados, retirar
 from valdorna.nucleo.personagem import Personagem
 from valdorna.nucleo.guardioes import GUARDIOES, PAGAMENTOS_TORNEIO, PRECO_TORNEIO
@@ -58,12 +59,14 @@ class Mundo:
             self.liberado and self.expedicao is None and self.jogo.combate is None
             and not self.no_torneio and not self.ocupado and not self.jogo.capitulo.ativo
             and self.especiais.missao is None
-            and not self.cidade.estalo.ativo and self.jogo.prova_pendente is None
+            and not self.cidade.estalo.ativo and not self.cidade.corvo.ativo
+            and self.jogo.prova_pendente is None
         )
 
     def viajar(self, destino: str) -> None:
         if self.pode_navegar and destino in self.destinos:
             self.cidade.estalo.visivel = False
+            self.cidade.corvo.visivel = False
             self.destinos[destino]()
 
     def liberar(self) -> None:
@@ -343,10 +346,64 @@ class Mundo:
     def atributos(self) -> None:
         self.jogo.narrar(f"Pontos de atributo disponíveis: {self.p.pontos}.", "local")
         opcoes = [
-            (f"{nome} +1 · atual {valor}", partial(self.melhorar, nome), self.p.pontos > 0)
+            (
+                f"{nome} +1 · atual {valor}",
+                partial(self.melhorar, nome),
+                self.p.pontos > 0,
+                self.previa_atributo(nome),
+            )
             for nome, valor in self.p.atributos.items()
         ]
         self.jogo.menu(*opcoes, ("Voltar", self.esconderijo))
+
+    def previa_atributo(self, nome: str) -> str:
+        atual = self.p
+        valor = atual.atributos[nome]
+        futuro = replace(atual, atributos={**atual.atributos, nome: valor + 1})
+        futuro.recalcular_vida()
+
+        def pct(chance: int) -> str:
+            return f"{chance / 10:g}%".replace(".", ",")
+
+        detalhes = [f"{nome}: {valor} → {valor + 1}"]
+        arma = dados_arma(atual.arma)
+        escala_arma = arma.atributo_ataque if arma else "FOR"
+
+        if nome == escala_arma:
+            antes = ESCALA_DANO * (valor // 2)
+            depois = ESCALA_DANO * ((valor + 1) // 2)
+            detalhes.append(f"Bônus de dano base físico: +{antes} → +{depois}")
+
+        if nome == "AGI":
+            bonus = bonus_equipamento(atual.armadura, "Esquiva")
+            antes = pct(chance_esquiva(valor, bonus))
+            depois = pct(chance_esquiva(valor + 1, bonus))
+            detalhes.append(f"Esquiva: {antes} → {depois}")
+        elif nome == "VIT":
+            detalhes.append(f"PV máximos: {atual.vida_maxima} → {futuro.vida_maxima}")
+        elif nome == "INT":
+            detalhes.append(f"Mana máxima: {atual.mana_maxima} → {futuro.mana_maxima}")
+            if arma and arma.escudo_por_int:
+                antes = valor * arma.escudo_por_int
+                depois = (valor + 1) * arma.escudo_por_int
+                detalhes.append(f"Escudo arcano: {antes} → {depois}")
+        elif nome == "DES":
+            detalhes.append(
+                f"Estamina máxima: {atual.estamina_maxima} → {futuro.estamina_maxima}"
+            )
+        elif nome == "SOR":
+            antes = pct(atual.chance_critico)
+            depois = pct(futuro.chance_critico)
+            detalhes.append(f"Crítico de SOR: {antes} → {depois}")
+            detalhes.append(
+                f"Duplicação: {pct(chance_duplicar(valor))} → "
+                f"{pct(chance_duplicar(valor + 1))}"
+            )
+
+        if len(detalhes) == 1:
+            detalhes.append("Útil em provações. O golpe equipado escala com outro atributo.")
+
+        return " · ".join(detalhes)
 
     def melhorar(self, atributo: str) -> None:
         if self.p.melhorar(atributo):

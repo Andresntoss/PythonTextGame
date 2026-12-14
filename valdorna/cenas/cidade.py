@@ -10,6 +10,7 @@ from valdorna.regras.balanceamento import (
     CHANCES_REFINO, BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
 )
 from valdorna.dados.conteudo import Contrato
+from valdorna.cenas.corvo import Corvo
 from valdorna.cenas.estalo import Estalo
 from valdorna.dados.falas_bardo import FALAS_BARDO
 from valdorna.nucleo.guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
@@ -32,6 +33,7 @@ class Cidade:
     def __init__(self, jogo: "Jogo") -> None:
         self.jogo = jogo
         self.estalo = Estalo(jogo)
+        self.corvo = Corvo(jogo, self.mercado)
         self.contrato: Contrato | None = None
         self.contrato_pronto = False
         self.ciclo_aceite = 0
@@ -119,6 +121,7 @@ class Cidade:
             ("Comprar itens", partial(self.loja, False, False)),
             ("Vender itens", partial(self.loja, False, True)),
             ("Jogar Estalo", self.estalo.abrir),
+            ("Jogar Aposta do Corvo", self.corvo.abrir),
             (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro + 10 Fibras", self.bolsa,
              self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
             ("Produzir mochila reforçada", self.receita, self.p.capacidade == CAPACIDADE_BOLSA),
@@ -360,6 +363,7 @@ class Cidade:
     def aceitar(self, contrato: Contrato) -> None:
         self.contrato = contrato
         self.ciclo_aceite = self.jogo.mundo.calendario.ciclo
+        self.jogo.som("contrato_inicio")
         self.jogo.narrar(
             f"Contrato aceito: {contrato.nome}. Vá até {regiao_contrato(contrato)}."
         )
@@ -397,7 +401,7 @@ class Cidade:
             from valdorna.dados.trilhas import TRILHAS
             self.jogo.musicas.add(contrato.musica)
             self.jogo.narrar(f"Música liberada no Esconderijo: {TRILHAS[contrato.musica]}.", "ganho")
-        self.jogo.som("contrato")
+        self.jogo.som("contrato_entrega")
         self.jogo.narrar(
             f"Contrato entregue: +{contrato.ouro} ouro e +{contrato.xp} XP."
         )

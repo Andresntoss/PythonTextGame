@@ -16,8 +16,9 @@ from valdorna.jogo import Jogo, Opcao
 from valdorna.persistencia.salvamento import ErroDeSave, SLOTS, Salvamento
 
 
+INTERVALO_CARTAS_CORVO_MS = 1000
 INTERVALO_ADVERSARIO_MS = 700
-DURACAO_FLASH_CRITICO_MS = 300
+DURACAO_FLASH_CRITICO_MS = 800
 COR_FLASH_CRITICO = "#a65500"
 CORES_RARIDADE = {
     "Comum": "#f4f1eb",
@@ -52,6 +53,7 @@ class Janela:
         self.timer_critico: str | None = None
         self.criticos_exibidos = jogo.criticos_do_jogador
         self.timer_adversario: str | None = None
+        self.timer_corvo: str | None = None
         self.saves = saves or Salvamento()
         self.audio = Audio()
         self.retratos: dict[int, tk.PhotoImage] = {}
@@ -63,6 +65,15 @@ class Janela:
 
         self.moldura = tk.Frame(raiz, highlightthickness=0)
         self.moldura.pack(fill="both", expand=True)
+        self.texto_critico = tk.Label(
+            self.moldura,
+            text="CRÍTICO!",
+            font=("Segoe UI", 40, "bold"),
+            foreground="#ff4545",
+            background="#172120",
+            padx=24,
+            pady=8,
+        )
         base = ttk.Frame(self.moldura, padding=12)
         base.pack(fill="both", expand=True)
         base.columnconfigure(0, weight=5, minsize=310)
@@ -321,6 +332,7 @@ class Janela:
 
         for botao in self.acoes.winfo_children():
             botao.destroy()
+        self.mostrar_cartas_corvo()
         if self.jogo.vez_do_adversario:
             ttk.Label(self.acoes, text="Vez do adversário…").pack(anchor="w")
         for numero, opcao in enumerate(self.jogo.opcoes, 1):
@@ -358,6 +370,44 @@ class Janela:
         if self.jogo.vez_do_adversario and self.timer_adversario is None:
             self.timer_adversario = self.raiz.after(INTERVALO_ADVERSARIO_MS, self.responder_adversario)
 
+        if self.jogo.mundo.cidade.corvo.revelando and self.timer_corvo is None:
+            self.timer_corvo = self.raiz.after(INTERVALO_CARTAS_CORVO_MS, self.revelar_carta_corvo)
+
+    def revelar_carta_corvo(self) -> None:
+        self.timer_corvo = None
+        self.jogo.mundo.cidade.corvo.avancar_revelacao()
+        self.atualizar()
+
+    def mostrar_cartas_corvo(self) -> None:
+        corvo = self.jogo.mundo.cidade.corvo
+        if not corvo.visivel or not corvo.partida.hand:
+            return
+
+        mesa = ttk.Frame(self.acoes)
+        mesa.pack(pady=3)
+        visiveis = corvo.cartas_visiveis
+        escolhendo = corvo.ativo and not corvo.revelando
+        for i, (carta, mantida) in enumerate(
+            zip(corvo.partida.hand[:visiveis], corvo.partida.held)
+        ):
+            caminho = ASSETS / "cartas_corvo" / f"{carta.rank}_{carta.suit}.png"
+            imagem = None
+            if caminho.exists():
+                imagem = tk.PhotoImage(master=self.raiz, file=str(caminho)).subsample(2, 2)
+            if escolhendo:
+                texto = f"{i + 1}. {'Mantida' if mantida else 'Trocar'}"
+            else:
+                texto = str(carta)
+            if imagem is None and escolhendo:
+                texto = f"{carta} · {texto}"
+            botao = ttk.Button(
+                mesa, image=imagem, compound="top", text=texto,
+                command=partial(self.escolher, str(i + 1)),
+                state="normal" if escolhendo else "disabled",
+            )
+            botao.imagem_corvo = imagem
+            botao.pack(side="left", padx=2)
+
     def mostrar_tutorial_combate(self) -> None:
         self.jogo.tutorial_combate_pendente = False
         self.jogo.tutorial_combate_exibido = True
@@ -388,12 +438,13 @@ class Janela:
         self.moldura_inimigo.config(
             highlightbackground=COR_FLASH_CRITICO, highlightcolor=COR_FLASH_CRITICO,
         )
-        self.painel_inimigo.config(text="Inimigo · CRÍTICO!")
+        self.texto_critico.place(relx=0.5, rely=0.5, anchor="center")
+        self.texto_critico.lift()
         self.timer_critico = self.raiz.after(DURACAO_FLASH_CRITICO_MS, self.encerrar_flash_critico)
 
     def encerrar_flash_critico(self) -> None:
         self.timer_critico = None
-        self.painel_inimigo.config(text="Inimigo")
+        self.texto_critico.place_forget()
         self.moldura_inimigo.config(
             highlightbackground=self.cor_moldura_inimigo, highlightcolor=self.cor_moldura_inimigo,
         )
@@ -548,6 +599,8 @@ class Janela:
             self.raiz.after_cancel(self.timer_adversario)
         if self.timer_critico is not None:
             self.raiz.after_cancel(self.timer_critico)
+        if self.timer_corvo is not None:
+            self.raiz.after_cancel(self.timer_corvo)
         self.audio.fechar()
         self.raiz.destroy()
 

@@ -6,10 +6,25 @@ from time import monotonic
 from valdorna.ui.recursos import ASSETS
 
 SONS = ASSETS / "sons"
+EFEITOS_CORVO_CONTRATOS = {
+    "corvo_carta": "corvo_carta",
+    "corvo_vitoria": "corvo_vitoria",
+    "corvo_derrota": "corvo_derrota",
+    "contrato_inicio": "contrato_inicio",
+    "contrato_entrega": "contrato_entrega",
+}
+
 EFEITOS = {
-    "venda": "Ding", "craft": "Craft_saw_and_hammer", "cura": "Drink_tap",
-    "ataque": "Stab", "save": "Make_a_note",
-    **{nome: nome for nome in ("dado", "defesa", "esquiva", "critico", "furia", "contrato", "expedicao")},
+    "venda": "Ding",
+    "craft": "Craft_saw_and_hammer",
+    "cura": "Drink_tap",
+    "ataque": "Stab",
+    "save": "Make_a_note",
+    # Sons trocados de propósito: o impacto metálico destaca o crítico,
+    # enquanto o baque abafado sinaliza a defesa. Os nomes dos .ogg foram mantidos.
+    "critico": "defesa",
+    "defesa": "critico",
+    **{nome: nome for nome in ("dado", "esquiva", "furia", "contrato", "expedicao")},
 }
 APRESENTACOES = (
     "Guitarist_1", "Guitarist_2", "Rocker_melody_1", "Rocker_melody_2",
@@ -40,8 +55,9 @@ class Audio:
             self.bardo = mixer.Channel(1)
             self.faixa_taverna = self.carregar(mixer, "Restaurant_background")
             self.repertorio = [self.carregar(mixer, faixa) for faixa in APRESENTACOES]
+            faixas = EFEITOS | EFEITOS_CORVO_CONTRATOS
             self.efeitos = {
-                evento: self.carregar(mixer, faixa) for evento, faixa in EFEITOS.items()
+                evento: self.carregar(mixer, faixa) for evento, faixa in faixas.items()
             }
             for efeito in self.efeitos.values():
                 efeito.set_volume(0.24)
