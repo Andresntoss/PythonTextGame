@@ -68,7 +68,10 @@ class Prologo:
             'Sua vida poderia ter seguido muitos caminhos.\n'
             'Todos levavam àquela noite. Você estava destinado a cair.\n'
             'A última coisa de que se lembra é de ter sido capturado.\n'
-            'Você acorda no chão frio de uma caverna. Uma tocha ilumina a saída.'
+            'Você desperta no chão frio de uma galeria escavada na rocha. '
+            'Uma tocha arde num suporte junto à entrada do corredor. '
+            'À luz trêmula, você distingue riscos fundos na parede, como marcas de ferramenta. '
+            'Pelas barras tortas da cela vizinha, dá para ver um retalho de pano no chão.'
         )
         self.caverna()
 
@@ -86,8 +89,8 @@ class Prologo:
             opcoes.append(('Devolver a tocha ao suporte', self.largar_tocha))
 
         opcoes.extend([
-            ('Examinar a parede', self.examinar),
-            ('Explorar a cela vizinha', self.cela_vizinha),
+            ('Examinar a parede riscada', self.examinar),
+            ('Explorar a cela vizinha de grade torta', self.cela_vizinha),
         ])
         self.jogo.menu(*opcoes)
 
@@ -95,7 +98,7 @@ class Prologo:
         origem = self.jogo.personagem.origem
         self.viu_brasao = True
         self.jogo.narrar(
-            'Entre as batidas na pedra, você distingue um brasão riscado perto da saída. '
+            'De perto, os riscos na parede formam um brasão. '
             'Alguém gravou três arcos sobre um monte de sal.'
         )
         if origem in LORE_PAREDE:
@@ -112,6 +115,14 @@ class Prologo:
             )
         else:
             self.jogo.narrar('A cela vizinha continua vazia, com o pano rasgado no chão.')
+        if 'bandagem da cela' not in self.visitados:
+            p = self.jogo.personagem
+            if p.pode_carregar('Bandagem'):
+                p.mochila['Bandagem'] += 1
+                self.visitados.add('bandagem da cela')
+                self.jogo.narrar('Sob a palha, você encontra uma Bandagem e a guarda.', 'ganho')
+            else:
+                self.jogo.narrar('Há uma Bandagem sob a palha. Sua mochila está cheia.')
         self.jogo.menu(('Voltar ao ponto inicial', self.caverna))
 
     def pegar_tocha(self) -> None:
@@ -131,7 +142,11 @@ class Prologo:
             self.tropecou = True
             if not self.dano(DANO_TROPECO, 'Você tropeça no escuro.'):
                 return
-        self.jogo.narrar('Uma grade pesada bloqueia o corredor. Ao lado, há uma abertura estreita.')
+        self.jogo.narrar(
+            'Uma grade de ferro bloqueia o corredor. Logo depois das barras, a passagem faz '
+            'uma curva e some de vista. Junto ao chão, à direita da grade, uma fenda parece '
+            'larga o suficiente para passar de lado. Depois da curva, você ouve passos na pedra.'
+        )
         self.menu_passagem()
 
     def menu_passagem(self) -> None:
@@ -155,6 +170,10 @@ class Prologo:
             self.jogo.narrar('A grade sobe alguns centímetros e cai de volta. Falta força para erguê-la.')
             self.menu_passagem()
             return
+        self.jogo.narrar(
+            'Você ergue a grade, passa por baixo e a baixa de novo. Depois da curva, '
+            'o corredor termina no pé de uma escadaria de pedra.'
+        )
         self.escadaria()
 
     def abertura(self) -> None:
@@ -162,6 +181,10 @@ class Prologo:
             self.cortou_na_abertura = True
             if not self.dano(DANO_ABERTURA, 'Uma pedra afiada corta seu braço.'):
                 return
+        self.jogo.narrar(
+            'Você se espreme pela fenda e sai do outro lado da grade. Ao contornar '
+            'a curva, chega ao pé de uma escadaria de pedra.'
+        )
         self.escadaria()
 
     def escadaria(self) -> None:
@@ -221,7 +244,11 @@ class Prologo:
     def escapar(self) -> None:
         self.jogo.trilha = 'final'
         self.recolher('Espada simples', 'Gibão acolchoado')
-        self.jogo.narrar('Luz do dia. Você sai da caverna e finalmente está livre.')
+        self.jogo.narrar(
+            'Luz do dia. Você sai da caverna e finalmente está livre. '
+            'Quem deu a ordem para prendê-lo? Talvez alguém na Taverna da Guilda, '
+            'na Cidade, saiba quem anda fazendo prisioneiros nas cavernas.'
+        )
         self.jogo.mundo.liberar()
 
     def dica_combate(self, acao: str, inimigo, dano: int, estamina_anterior: int) -> None:

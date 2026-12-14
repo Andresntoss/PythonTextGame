@@ -129,7 +129,7 @@ class Janela:
         self.acoes.bind("<Configure>", self.ajustar_rolagem)
         for evento in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.raiz.bind(evento, self.rolar_opcoes, add="+")
-        caixa_detalhe = ttk.LabelFrame(terminal, text="Detalhes da opção", height=72)
+        caixa_detalhe = ttk.LabelFrame(terminal, text="Detalhes da opção", height=94)
         caixa_detalhe.pack(fill="x", pady=(4, 6))
         caixa_detalhe.pack_propagate(False)
         self.detalhe_opcao = ttk.Label(caixa_detalhe, anchor="nw", justify="left", padding=(6, 2))

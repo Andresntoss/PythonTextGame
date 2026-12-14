@@ -116,11 +116,11 @@ class Personagem(Combatente):
             + bonus_equipamento(self.armadura, "Vida máxima")
         )
 
-    def descansar(self) -> None:
+    def descansar(self, *, ganho_mana: int = MANA_POR_DESCANSO) -> None:
         self.vida = self.vida_maxima
         self.estamina = self.estamina_maxima
         self.caido = False
-        self.restaurar_mana(MANA_POR_DESCANSO)
+        self.restaurar_mana(ganho_mana)
 
     def progresso(self) -> tuple[int, int]:
         """Retorna o XP dentro do nível e o custo do próximo."""

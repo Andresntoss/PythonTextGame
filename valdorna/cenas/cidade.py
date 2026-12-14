@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from valdorna.regras.balanceamento import (
     CAPACIDADE_MOCHILA_INICIAL, CAPACIDADE_BOLSA, CAPACIDADE_MOCHILA_REFORCADA,
     CHANCES_REFINO, BOLSA_PRECO, PRECO_BARDO, RECEITA_BOLSA, RECEITA_MOCHILA, REFORCADA_PRECO,
+    RECUPERACAO_POCAO_MANA,
 )
 from valdorna.dados.conteudo import Contrato
 from valdorna.cenas.corvo import Corvo
@@ -15,6 +16,7 @@ from valdorna.cenas.estalo import Estalo
 from valdorna.dados.falas_bardo import FALAS_BARDO
 from valdorna.nucleo.guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from valdorna.dados.itens import ITENS, dados_item
+from valdorna.nucleo.consumiveis import CURAS, POCAO
 from valdorna.nucleo.inventario import retirar
 from valdorna.nucleo.equipamento import detalhes_arma
 from valdorna.nucleo.caravana import EstoqueCaravana, preco_caravana
@@ -53,7 +55,9 @@ class Cidade:
         self.jogo.apresentar_local("Cidade")
         opcoes = [
             ("Mercado", self.mercado), ("Armeiro", self.armeiro),
-            ("Banco", self.banco), ("Taverna da Guilda", self.taverna),
+            ("Banco", self.banco, True,
+             "Você pode perder o ouro da bolsa ao morrer. Guarde seu ouro aqui."),
+            ("Taverna da Guilda", self.taverna, True, "Pegue contratos e missões aqui."),
         ]
         if self.caravana_disponivel():
             opcoes.append(("Caravana Mercante", self.caravana))
@@ -122,9 +126,14 @@ class Cidade:
             ("Vender itens", partial(self.loja, False, True)),
             ("Jogar Estalo", self.estalo.abrir),
             ("Jogar Aposta do Corvo", self.corvo.abrir),
-            (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro + 10 Fibras", self.bolsa,
-             self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA)),
-            ("Produzir mochila reforçada", self.receita, self.p.capacidade == CAPACIDADE_BOLSA),
+            (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro", self.bolsa,
+             self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL
+             and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA),
+             self.detalhe_mochila(BOLSA_PRECO, RECEITA_BOLSA,
+                                 CAPACIDADE_BOLSA - CAPACIDADE_MOCHILA_INICIAL)),
+            ("Produzir mochila reforçada", self.receita, self.p.capacidade == CAPACIDADE_BOLSA,
+             self.detalhe_mochila(REFORCADA_PRECO, RECEITA_MOCHILA,
+                                 CAPACIDADE_MOCHILA_REFORCADA - CAPACIDADE_BOLSA)),
             ("Voltar", self.abrir),
         )
 
@@ -133,7 +142,10 @@ class Cidade:
         self.jogo.menu(
             ("Comprar equipamento", partial(self.loja, True, False)),
             ("Vender equipamento", partial(self.loja, True, True)),
-            ("Equipar item da mochila", self.equipar), ("Refinar arma", self.refinador),
+            ("Equipar item da mochila", self.equipar, True,
+             "Equipe armas e armaduras que estiver carregando na mochila."),
+            ("Refinar arma", self.refinador, True,
+             "Pode melhorar sua arma entregando materiais para a cidade."),
             ("Conversar", self.conversar_armeiro),
             ("Voltar", self.abrir),
         )
@@ -202,10 +214,16 @@ class Cidade:
                 valor = item.preco
             else:
                 continue
+            detalhe = item.raridade
+            if not vendendo:
+                if nome in CURAS:
+                    detalhe = f"Recupera até {CURAS[nome]} PV."
+                elif nome == POCAO:
+                    detalhe = f"Recupera até {RECUPERACAO_POCAO_MANA} Mana."
             verbo = "Vender" if vendendo else "Comprar"
             opcoes.append((f"{verbo} {nome} · {valor} ouro",
                            partial(self.negociar, nome, valor, equipamento, vendendo),
-                           True, item.raridade, item.raridade))
+                           True, detalhe, item.raridade))
         self.jogo.menu(*opcoes, ("Voltar", voltar))
 
     def negociar(self, nome: str, valor: int, equipamento: bool, venda: bool) -> None:
@@ -260,13 +278,20 @@ class Cidade:
         if self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL:
             self.fabricar("Bolsa de viagem comprada", CAPACIDADE_BOLSA, BOLSA_PRECO, RECEITA_BOLSA)
 
+    @staticmethod
+    def detalhe_mochila(ouro: int, receita: dict[str, int], ganho: int) -> str:
+        materiais = " + ".join(f"{qtd} {nome}" for nome, qtd in receita.items())
+        return f"+{ganho} espaços na mochila · {ouro} ouro + {materiais}"
+
     def receita(self) -> None:
-        materiais = ", ".join(f"{nome} ×{n}" for nome, n in RECEITA_MOCHILA.items())
-        self.jogo.narrar(f"Mochila reforçada: {REFORCADA_PRECO} ouro, {materiais}.")
+        detalhe = self.detalhe_mochila(
+            REFORCADA_PRECO, RECEITA_MOCHILA, CAPACIDADE_MOCHILA_REFORCADA - CAPACIDADE_BOLSA
+        )
+        self.jogo.narrar(f"Mochila reforçada · {detalhe}.")
         habilitada = self.p.capacidade == CAPACIDADE_BOLSA and self.pode_fabricar(
             REFORCADA_PRECO, RECEITA_MOCHILA
         )
-        self.jogo.menu(("Produzir", self.produzir_mochila, habilitada),
+        self.jogo.menu(("Produzir", self.produzir_mochila, habilitada, detalhe),
                        ("Voltar", self.mercado))
 
     def produzir_mochila(self) -> None:

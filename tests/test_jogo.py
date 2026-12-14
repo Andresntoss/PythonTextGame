@@ -131,10 +131,11 @@ class TesteJogo(unittest.TestCase):
         self.assertEqual(cidade.resumo_contrato(), "Nenhum contrato ativo")
         self.assertFalse(any(o.texto.startswith("Encontrar") for o in jogo.opcoes))
         self.escolher(jogo, "Voltar")
-        jogo.personagem.mochila["Fibra"] = 10
+        jogo.personagem.mochila["Fibra"] = 7
         self.escolher(jogo, "Mercado")
         self.escolher(jogo, "Comprar bolsa")
         self.assertEqual(jogo.personagem.capacidade, 8)
+        self.assertEqual(jogo.personagem.mochila["Fibra"], 0)
         jogo.mundo.viajar("Esconderijo")
         self.escolher(jogo, "Melhorar atributos")
         forca = jogo.personagem.atributos["FOR"]
@@ -660,8 +661,13 @@ class TesteJogo(unittest.TestCase):
         self.assertFalse(jogo.mundo.expedicao.pocoes.disponivel(p))
         jogo.encerrar_combate()
         jogo.mundo.expedicao.fugir()
+        p.atributos["INT"] = 6
+        p.mana = 3
         jogo.mundo.descansar()
-        self.assertEqual(p.mana, min(5, p.mana_maxima))
+        self.assertEqual(p.mana, 8)
+        jogo.mundo.descansar()
+        self.assertEqual(p.mana, 11)
+        p.mana = 8
         p.mochila["Seda lunar"] = 1
         jogo.mundo.meditar()
         self.assertEqual((p.mana, p.mochila["Seda lunar"]), (p.mana_maxima, 0))

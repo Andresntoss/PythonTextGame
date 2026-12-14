@@ -16,6 +16,8 @@ from valdorna.regras.magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
 from valdorna.nucleo.inimigos import descrever_intencao
 from valdorna.nucleo.personagem import Combatente, Personagem
 
+LIMIAR_MAGIA_GUARDIAO_PERCENTUAL = 50
+
 
 def calcular_dano(
     atacante: Combatente, alvo: Combatente, acao: str, defendendo: bool
@@ -43,7 +45,8 @@ class Combate:
     """Sorteia uma ação pagável e resolve primeiro a ação do jogador."""
 
     def __init__(
-        self, jogador: Personagem, inimigo: Combatente, sorteio: Random
+        self, jogador: Personagem, inimigo: Combatente, sorteio: Random,
+        *, magia_guardiao: str | None = None,
     ) -> None:
         self.jogador = jogador
         self.inimigo = inimigo
@@ -52,6 +55,10 @@ class Combate:
         self.rolagens: list[tuple[str, int]] = []
         self.veu = 0
         self.veneno = 0
+        self.veu_inimigo = 0
+        self.veneno_jogador = 0
+        self.magia_guardiao = magia_guardiao
+        self.magia_guardiao_usada = False
         arma = dados_arma(jogador.arma)
         self.escudo_maximo = jogador.atributos["INT"] * arma.escudo_por_int if arma else 0
         self.escudo = self.escudo_maximo
@@ -64,6 +71,8 @@ class Combate:
 
     @property
     def intencao(self) -> str:
+        if self.acao_prevista in MAGIAS:
+            return f"{self.inimigo.nome} prepara {self.acao_prevista}."
         return descrever_intencao(self.inimigo, self.acao_prevista)
 
     def opcoes(self) -> list[tuple[str, bool]]:
@@ -81,9 +90,55 @@ class Combate:
             for nome in nomes
         ] + magias
 
+    def detalhe_acao(self, acao: str) -> str:
+        """Descreve custo, efeito e dano de referência sem rolar o dado."""
+        if acao == "Levantar":
+            return "Gasta o turno para se levantar."
+
+        magia = MAGIAS.get(acao)
+        if magia:
+            detalhes = [f"Custa {magia.custo_mana} Mana"]
+            if self.jogador.mana < magia.custo_mana:
+                detalhes.append(f"Faltam {magia.custo_mana - self.jogador.mana} Mana")
+            if acao == "Véu":
+                detalhes.append(f"Reduz {REDUCAO_VEU_PERCENTUAL}% do dano recebido por {magia.turnos} turnos")
+            elif acao == "Veneno":
+                dano = self.dano_final(self.jogador, VENENO_BASE + self.jogador.atributos["INT"])
+                detalhes.append(f"{dano} de dano por turno, por {magia.turnos} turnos")
+            base = magia.base_dano
+        else:
+            custo, base, recupera = ACOES_COMBATE[acao]
+            detalhes = [f"Custa {custo} EST"]
+            if self.jogador.estamina < custo:
+                detalhes.append(f"Faltam {custo - self.jogador.estamina} EST")
+            if recupera:
+                detalhes.append(f"Recupera até {RECUPERACAO_ESTAMINA} EST")
+            if acao == "Defender":
+                detalhes.append(f"Reduz {DEFESA_PERCENTUAL}% do dano recebido do golpe")
+            elif acao == "Investida":
+                detalhes.append(f"{CHANCE_DERRUBAR * 100:g}% de chance de derrubar")
+            elif acao == "Golpe especial":
+                detalhes.append(f"Consome {FURIA_MAXIMA} de Fúria")
+
+        if base:
+            defesa = self.acao_prevista == "Defender"
+            dano = calcular_dano(self.jogador, self.inimigo, acao, defesa)
+            dano = self.dano_final(self.jogador, self.reduzir_por_veu(self.inimigo, dano))
+            if self.veu_inimigo:
+                detalhes.append("Véu do guardião ativo")
+            guarda = " com o alvo em guarda" if defesa else ""
+            detalhes.append(f"{dano} de dano no d20 {D20_NEUTRO}{guarda}, sem crítico")
+        return " · ".join(detalhes)
+
     def escolher_inimigo(self) -> str:
         if self.inimigo.caido:
             return "Levantar"
+        if (
+            self.magia_guardiao and not self.magia_guardiao_usada
+            and 0 < self.inimigo.vida * 100
+            <= self.inimigo.vida_maxima * LIMIAR_MAGIA_GUARDIAO_PERCENTUAL
+        ):
+            return self.magia_guardiao
         pagaveis = [
             nome for nome in ACOES_BASICAS
             if self.inimigo.estamina >= ACOES_COMBATE[nome][0]
@@ -109,7 +164,13 @@ class Combate:
         mensagens.extend(self.aplicar_veneno())
         if not self.inimigo.vida:
             return mensagens
+        mensagens.extend(self.aplicar_veneno_do_guardiao())
+        if not self.jogador.vida:
+            return mensagens
         mensagens.extend(self._executar(self.jogador, self.inimigo, acao, self.acao_prevista))
+        if self.veu_inimigo == 1 and self.inimigo.vida:
+            mensagens.append(f"O Véu de {self.inimigo.nome} se dissipa.")
+        self.veu_inimigo = max(0, self.veu_inimigo - 1)
         if self.inimigo.vida:
             if self.veu:
                 turno = self.turno_efeito("Véu", self.veu)
@@ -167,6 +228,21 @@ class Combate:
         dano = self.inimigo.sofrer_dano(dano)
         return [f"Veneno ativo · turno {turno}. {self.inimigo.nome} perde {dano} de vida."]
 
+    def aplicar_veneno_do_guardiao(self) -> list[str]:
+        if not self.veneno_jogador:
+            return []
+        turno = self.turno_efeito("Veneno", self.veneno_jogador)
+        self.veneno_jogador -= 1
+        dano = self.dano_final(self.inimigo, VENENO_BASE + self.inimigo.atributos["INT"])
+        dano = self.jogador.sofrer_dano(dano)
+        return [f"Veneno do guardião · turno {turno}. {self.jogador.nome} perde {dano} de vida."]
+
+    def reduzir_por_veu(self, alvo: Combatente, dano: int) -> int:
+        restante = self.veu if alvo is self.jogador else self.veu_inimigo
+        if restante:
+            return max(1, dano * (100 - REDUCAO_VEU_PERCENTUAL) // 100)
+        return dano
+
     @staticmethod
     def dano_final(ator: Combatente, dano: int) -> int:
         arma = dados_arma(ator.arma)
@@ -187,14 +263,24 @@ class Combate:
             yield f"{ator.nome} gasta o turno se levantando.", True
             return
 
-        if acao in MAGIAS and isinstance(ator, Personagem):
+        if acao in MAGIAS:
             magia = MAGIAS[acao]
-            ator.mana -= magia.custo_mana
+            do_jogador = ator is self.jogador
+            if do_jogador:
+                self.jogador.mana -= magia.custo_mana
+            else:
+                self.magia_guardiao_usada = True
             if acao == "Véu":
-                self.veu = magia.turnos
+                if do_jogador:
+                    self.veu = magia.turnos
+                else:
+                    self.veu_inimigo = magia.turnos
                 yield f"{ator.nome}: Véu.", True
             elif acao == "Veneno":
-                self.veneno = magia.turnos
+                if do_jogador:
+                    self.veneno = magia.turnos
+                else:
+                    self.veneno_jogador = magia.turnos
                 yield f"{alvo.nome} foi envenenado por {magia.turnos} rodadas.", True
             else:
                 yield f"{ator.nome}: {acao}.", False
@@ -255,9 +341,7 @@ class Combate:
         else:
             fator = 100 + D20_MARGEM_PERCENTUAL * (dado - D20_NEUTRO)
         dano = max(1, (dano * fator + 50) // 100)
-        if alvo is self.jogador and self.veu:
-            dano = max(1, dano * (100 - REDUCAO_VEU_PERCENTUAL) // 100)
-        dano = self.dano_final(ator, dano)
+        dano = self.dano_final(ator, self.reduzir_por_veu(alvo, dano))
         absorvido = 0
         if alvo is self.jogador:
             absorvido = min(self.escudo, dano * self.absorcao_escudo // 100)
@@ -276,6 +360,8 @@ class Combate:
         derrubou = bool(alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR)
         prefixo = "Crítico! " if critico else ""
         mensagem = f"{prefixo}{alvo.nome} perde {dano} de vida."
+        if resposta == "Defender":
+            mensagem += f" {alvo.nome} estava em guarda."
         if absorvido:
             mensagem += f" O escudo arcano absorve {absorvido} ({self.escudo}/{self.escudo_maximo})."
         yield mensagem, not (furia_cheia or derrubou)

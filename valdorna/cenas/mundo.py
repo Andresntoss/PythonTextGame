@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from valdorna.regras.balanceamento import (
     CAPACIDADES_BAU, MELHORIAS_BAU, CHANCE_FORRAGEIO, CHANCE_MATERIAL_RARO, DESCANSOS_MENSAIS, FAIXAS,
-    MAX_FORRAGEIO, PRECO_MANTIMENTOS, chance_duplicar,ESCALA_DANO, chance_esquiva
+    LIMITES_FAIXAS, MAX_FORRAGEIO, PERCENTUAL_MANA_DESCANSO, PRECO_MANTIMENTOS, chance_duplicar,ESCALA_DANO, chance_esquiva
 )
 from valdorna.nucleo.calendario import Calendario
 from valdorna.cenas.cidade import Cidade
@@ -21,6 +21,7 @@ from valdorna.nucleo.inventario import Pilha, distribuir_pilhas, espacos_ocupado
 from valdorna.nucleo.personagem import Personagem
 from valdorna.nucleo.guardioes import GUARDIOES, PAGAMENTOS_TORNEIO, PRECO_TORNEIO
 from valdorna.dados.trilhas import TRILHAS, TRILHAS_BLOQUEADAS
+from valdorna.regras.magias import descrever_magia
 
 if TYPE_CHECKING:
     from valdorna.jogo import Jogo
@@ -79,14 +80,17 @@ class Mundo:
         if self.jogo.apresentar_local(nome):
             armadura = {"Floresta": "Couro", "Montanha": "Placa", "Caverna": "Pano"}
             self.jogo.narrar(f"Proteção mais comum: {armadura[nome]}.", "local")
-        faixas = [
-            (f"Lv {faixa}", partial(self.preparar, nome, indice),
-             indice == 0 or (indice == 1 and self.jogo.capitulo.concluidos > 0),
-             "Conclua o primeiro marco do Capítulo 1"
-             if indice == 1 and not self.jogo.capitulo.concluidos
-             else "Em desenvolvimento" if indice > 1 else "")
-            for indice, faixa in enumerate(FAIXAS)
-        ]
+        faixas = []
+        for indice, (piso, teto) in enumerate(LIMITES_FAIXAS):
+            niveis = f"níveis {piso} a {teto}" if teto is not None else f"nível {piso} em diante"
+            detalhe = f"Expedições de {niveis}."
+            habilitada = indice == 0 or (indice == 1 and self.jogo.capitulo.concluidos > 0)
+            if indice == 1 and not habilitada:
+                detalhe += " Conclua o primeiro marco do Capítulo 1."
+            elif indice > 1:
+                detalhe += " Em desenvolvimento."
+            faixas.append((f"Lv {FAIXAS[indice]}", partial(self.preparar, nome, indice),
+                           habilitada, detalhe))
         self.jogo.menu(*faixas, (
             f"Forragear ({self.forrageios}/{MAX_FORRAGEIO})",
             partial(self.forragear, nome), self.forrageios > 0,
@@ -242,13 +246,17 @@ class Mundo:
             or self.p.mana < self.p.mana_maxima
         )
         self.jogo.menu(
-            ("Descansar", self.descansar, bool(c.mantimentos and precisa_descanso)),
+            ("Descansar", self.descansar, bool(c.mantimentos and precisa_descanso),
+             "Recupera toda a vida e estamina e até "
+             f"{PERCENTUAL_MANA_DESCANSO}% da Mana máxima."),
             (f"Repor mantimentos · {PRECO_MANTIMENTOS} ouro", self.repor,
-             c.pode_repor(self.p.ouro)),
+             c.pode_repor(self.p.ouro),
+             "Seu abrigo precisa de suprimentos mensais para você descansar aqui."),
             ("Melhorar atributos", self.atributos, self.p.pontos > 0),
-            ("Conquistas", self.conquistas),
-            ("Músicas", self.menu_musicas),
-            ("Baú", self.menu_bau),
+            ("Conquistas", self.conquistas, True, "Veja as missões e os feitos que já concluiu."),
+            ("Músicas", self.menu_musicas, True, "Escolha uma música ambiente."),
+            ("Baú", self.menu_bau, True,
+             f"Ao comprar o baú, você pode guardar até {MELHORIAS_BAU[0][0]} pilhas de itens."),
         )
 
     def menu_bau(self) -> None:
@@ -327,7 +335,8 @@ class Mundo:
         if not self.calendario.descansar():
             return
         mana_anterior = self.p.mana
-        self.p.descansar()
+        ganho_mana = self.p.mana_maxima * PERCENTUAL_MANA_DESCANSO // 100
+        self.p.descansar(ganho_mana=ganho_mana)
         self.p.furia = 0
         self.jogo.narrar(f"Vida e estamina restauradas. Mana: +{self.p.mana - mana_anterior}. "
             f"Mantimentos {self.calendario.mantimentos}/{DESCANSOS_MENSAIS}.", "ganho")
@@ -436,8 +445,9 @@ class Mundo:
         self.jogo.apresentar_local("Santuário")
         pode_meditar = self.p.mana < self.p.mana_maxima and self.p.mochila["Seda lunar"] > 0
         self.jogo.menu(
-            ("Torneio da Centelha", self.menu_torneio),
-            ("Meditar", self.meditar, pode_meditar, "Consome 1 Seda lunar"),
+            ("Torneio da Centelha", self.menu_torneio, True,
+             "Enfrente os guardiões para ser digno de usar seus poderes."),
+            ("Meditar", self.meditar, pode_meditar, "Recupera 100% da sua Mana. Consome 1 Seda lunar."),
             ("Voltar ao Esconderijo", self.esconderijo),
         )
 
@@ -458,7 +468,12 @@ class Mundo:
     def menu_pagamento_torneio(self, magia: str) -> None:
         if magia not in GUARDIOES or magia in self.p.habilidades or self.no_torneio:
             return
-        self.jogo.narrar(f"Como deseja desafiar o {GUARDIOES[magia].nome}?", "local")
+        guardiao = GUARDIOES[magia]
+        self.jogo.narrar(guardiao.introducao, "local")
+        self.jogo.narrar(
+            f"Ao vencer {guardiao.nome}, você aprende {magia}. {descrever_magia(magia)}"
+        )
+        self.jogo.narrar(f"Como deseja desafiar o {guardiao.nome}?", "local")
         opcoes = [
             (f"Pagar {quantidade} {nome}", partial(self.torneio, magia, item),
              self.p.mochila[item] >= quantidade, f"Na mochila: {self.p.mochila[item]}")
@@ -483,7 +498,9 @@ class Mundo:
         self.p.mochila[item] -= quantidade
         self.no_torneio = True
         inimigo = GUARDIOES[magia].criar(self.p.nivel)
-        self.jogo.iniciar_combate(inimigo, partial(self.vencer_torneio, magia), self.morrer)
+        self.jogo.iniciar_combate(
+            inimigo, partial(self.vencer_torneio, magia), self.morrer, magia_guardiao=magia
+        )
 
     def vencer_torneio(self, magia: str) -> None:
         self.no_torneio = False

@@ -49,7 +49,9 @@ class CapituloUm:
         if self.concluidos >= len(MARCOS):
             return []
         (nivel, titulo) = MARCOS[self.concluidos]
-        return [(f'História · {titulo}', self.iniciar, self.jogo.personagem.maior_nivel >= nivel, f'Lv {nivel}')]
+        habilitada = self.jogo.personagem.maior_nivel >= nivel
+        detalhe = f'Lv {nivel}' if habilitada else f'Alcance o nível {nivel} para iniciar.'
+        return [(f'História · {titulo}', self.iniciar, habilitada, detalhe)]
 
     def menu(self, *acoes: tuple) -> None:
         self.jogo.menu(*acoes, self.jogo.opcao_pocao(), ('Abandonar investigação', self.confirmar_saida))
