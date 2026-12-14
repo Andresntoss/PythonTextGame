@@ -19,6 +19,7 @@ class Guardiao:
     ajuste_nivel: int
     arma: str
     armadura: str
+    introducao: str
 
     def criar(self, nivel_jogador: int):
         nivel = max(1, nivel_jogador + self.ajuste_nivel)
@@ -29,7 +30,22 @@ class Guardiao:
 
 
 GUARDIOES = {
-    "Centelha": Guardiao("Guardião da Centelha", 0, "Maça", "Gibão acolchoado"),
-    "Véu": Guardiao("Guardião do Véu", -3, "Espada simples", "Peitoral de placa"),
-    "Veneno": Guardiao("Guardião do Veneno", 4, "Lança", "Colete de couro"),
+    "Centelha": Guardiao(
+        "Guardião da Centelha", 0, "Maça", "Gibão acolchoado",
+        "##################################\n\n"
+        "Uma faísca salta entre os dedos do guardião quando ele ergue a maça. "
+        "É ele quem guarda o segredo de concentrar a Centelha em um único golpe.",
+    ),
+    "Véu": Guardiao(
+        "Guardião do Véu", -3, "Espada simples", "Peitoral de placa",
+        "##################################\n\n"
+        "Um brilho tênue cobre a armadura do guardião. Ele sustenta o Véu, "
+        "uma proteção arcana que amortece os golpes recebidos.",
+    ),
+    "Veneno": Guardiao(
+        "Guardião do Veneno", 4, "Lança", "Colete de couro",
+        "##################################\n\n"
+        "Uma gota escura escorre da ponta da lança e sibila ao tocar a pedra. "
+        "O guardião protege o segredo de conjurar Veneno, que corrói o inimigo aos poucos.",
+    ),
 }

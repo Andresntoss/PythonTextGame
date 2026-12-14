@@ -6,10 +6,9 @@ from typing import TypeAlias
 from functools import partial
 from random import Random
 
-from valdorna.regras.balanceamento import ACOES_COMBATE, FURIA_MAXIMA, LIMITE_BANDAGENS, LIMITE_POCOES_MANA, RECUPERACAO_POCAO_MANA
+from valdorna.regras.balanceamento import FURIA_MAXIMA, LIMITE_BANDAGENS, LIMITE_POCOES_MANA, RECUPERACAO_POCAO_MANA
 from valdorna.cenas.capitulo_1 import CapituloUm
 from valdorna.nucleo.consumiveis import CURAS, POCAO, Curas, PocoesMana, beber, pode_beber
-from valdorna.regras.magias import MAGIAS
 from valdorna.dados.locais import LOCAIS
 from valdorna.nucleo.combate import Combate
 from valdorna.nucleo.rolagens import Prova, ResultadoDado
@@ -160,13 +159,7 @@ class Jogo:
             return
         opcoes = []
         for nome, habilitada in self.combate.opcoes():
-            detalhe = ""
-            if nome in MAGIAS:
-                custo = MAGIAS[nome].custo_mana
-                detalhe = f"{custo} Mana" if habilitada else f"Requer {custo} Mana"
-            elif nome in ACOES_COMBATE and ACOES_COMBATE[nome][0]:
-                custo = ACOES_COMBATE[nome][0]
-                detalhe = f"{custo} EST" if habilitada else f"Faltam {custo - self.personagem.estamina} EST"
+            detalhe = self.combate.detalhe_acao(nome)
             opcoes.append((nome, partial(self.turno, nome), habilitada, detalhe))
         _, saque = self.reserva_pocoes()
         if self.personagem.mochila[POCAO] or (saque and saque[POCAO]):
