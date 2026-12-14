@@ -12,7 +12,7 @@ from valdorna.regras.balanceamento import (
     RECUPERACAO_ESTAMINA, VANTAGENS,
 )
 from valdorna.dados.itens import bonus_equipamento, dados_arma, separar_refino
-from valdorna.regras.magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
+from valdorna.regras.magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, dano_base_veneno
 from valdorna.nucleo.inimigos import descrever_intencao
 from valdorna.nucleo.personagem import Combatente, Personagem
 
@@ -103,7 +103,7 @@ class Combate:
             if acao == "Véu":
                 detalhes.append(f"Reduz {REDUCAO_VEU_PERCENTUAL}% do dano recebido por {magia.turnos} turnos")
             elif acao == "Veneno":
-                dano = self.dano_final(self.jogador, VENENO_BASE + self.jogador.atributos["INT"])
+                dano = self.dano_veneno(self.jogador, self.inimigo)
                 detalhes.append(f"{dano} de dano por turno, por {magia.turnos} turnos")
             base = magia.base_dano
         else:
@@ -219,12 +219,16 @@ class Combate:
             self.efeitos_encerrados.append(f"Efeito do {nome} acabou.")
         return max(0, restante - 1)
 
+    def dano_veneno(self, ator: Combatente, alvo: Combatente) -> int:
+        dano = dano_base_veneno(ator.atributos["INT"], alvo.vida_maxima)
+        return self.dano_final(ator, dano)
+
     def aplicar_veneno(self) -> list[str]:
         if not self.veneno:
             return []
         turno = self.turno_efeito("Veneno", self.veneno)
         self.veneno = self.consumir_turno_efeito("Veneno", self.veneno)
-        dano = self.dano_final(self.jogador, VENENO_BASE + self.jogador.atributos["INT"])
+        dano = self.dano_veneno(self.jogador, self.inimigo)
         dano = self.inimigo.sofrer_dano(dano)
         return [f"Veneno ativo · turno {turno}. {self.inimigo.nome} perde {dano} de vida."]
 
@@ -233,7 +237,7 @@ class Combate:
             return []
         turno = self.turno_efeito("Veneno", self.veneno_jogador)
         self.veneno_jogador -= 1
-        dano = self.dano_final(self.inimigo, VENENO_BASE + self.inimigo.atributos["INT"])
+        dano = self.dano_veneno(self.inimigo, self.jogador)
         dano = self.jogador.sofrer_dano(dano)
         return [f"Veneno do guardião · turno {turno}. {self.jogador.nome} perde {dano} de vida."]
 
@@ -318,7 +322,15 @@ class Combate:
         self.rolagens.append((ator.nome, dado))
         if ator is self.inimigo:
             self.dado_inimigo_exibido = True
-        yield f"{ator.nome} · d20 de ataque: {dado}.", False
+        if dado == 20:
+            fator_dado = DANO_CRITICO_PERCENTUAL
+        elif dado == 1:
+            fator_dado = D20_FALHA_PERCENTUAL
+        else:
+            fator_dado = 100 + D20_MARGEM_PERCENTUAL * (dado - D20_NEUTRO)
+        ajuste = fator_dado - 100
+        percentual = f"{ajuste:+d}" if ajuste else "0"
+        yield f"{ator.nome} · d20 de ataque: {dado}. ({percentual}% no ataque)", False
         if dado == 1:
             ator.caido = True
             yield f"{ator.nome} perde o equilíbrio e cai.", False
@@ -334,12 +346,7 @@ class Combate:
             2 <= dado <= 19 and ator is self.jogador
             and self.sorteio.randrange(1000) < self.jogador.chance_critico
         )
-        if critico:
-            fator = DANO_CRITICO_PERCENTUAL
-        elif dado == 1:
-            fator = D20_FALHA_PERCENTUAL
-        else:
-            fator = 100 + D20_MARGEM_PERCENTUAL * (dado - D20_NEUTRO)
+        fator = DANO_CRITICO_PERCENTUAL if critico else fator_dado
         dano = max(1, (dano * fator + 50) // 100)
         dano = self.dano_final(ator, self.reduzir_por_veu(alvo, dano))
         absorvido = 0

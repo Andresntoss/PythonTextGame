@@ -8,7 +8,7 @@ from valdorna.jogo import Jogo
 from valdorna.nucleo.combate import Combate, calcular_dano
 from valdorna.nucleo.guardioes import GUARDIOES
 from valdorna.nucleo.personagem import Personagem
-from valdorna.regras.magias import MAGIAS, REDUCAO_VEU_PERCENTUAL, VENENO_BASE
+from valdorna.regras.magias import MAGIAS, REDUCAO_VEU_PERCENTUAL
 
 
 class TesteGuardioesEPrologo(unittest.TestCase):
@@ -54,14 +54,29 @@ class TesteGuardioesEPrologo(unittest.TestCase):
         combate = self.combate("Veneno")
         jogador = combate.jogador
         combate.acao_prevista = "Veneno"
+        combate.inimigo.atributos["INT"] = 20
+        jogador.vida_maxima = 560
         vida = jogador.vida
         combate.rodada("Defender")
         self.assertEqual(jogador.vida, vida)
         self.assertEqual(combate.veneno, 0)
         self.assertEqual(combate.veneno_jogador, MAGIAS["Veneno"].turnos)
-        dano = VENENO_BASE + combate.inimigo.atributos["INT"]
         combate.vez_do_jogador("Ataque fraco")
-        self.assertEqual(jogador.vida, vida - dano)
+        self.assertEqual(jogador.vida, vida - 40)
+
+    def test_veneno_usa_vida_maxima_e_confere_com_previa(self):
+        combate = self.combate("Veneno")
+        combate.jogador.atributos["INT"] = 5
+        combate.inimigo.vida_maxima = 560
+        combate.inimigo.vida = 300
+        self.assertIn("23 de dano por turno", combate.detalhe_acao("Veneno"))
+        combate.jogador.atributos["INT"] = 20
+        combate.veneno = MAGIAS["Veneno"].turnos
+        self.assertIn("40 de dano por turno", combate.detalhe_acao("Veneno"))
+        for _ in range(3):
+            combate.aplicar_veneno()
+        self.assertEqual(combate.inimigo.vida, 180)
+        self.assertEqual(combate.veneno, 0)
 
     def test_veneno_letal_impede_o_ataque_do_jogador(self):
         combate = self.combate("Veneno")

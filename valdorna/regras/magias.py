@@ -20,7 +20,17 @@ MAGIAS = {
 }
 
 REDUCAO_VEU_PERCENTUAL = 25
-VENENO_BASE = 15
+VENENO_BASE = 7
+VENENO_PERCENTUAL_BASE = 2
+VENENO_DECIMOS_PERCENTUAIS_POR_INT = 2
+
+
+def dano_base_veneno(inteligencia: int, vida_maxima: int) -> int:
+    """Calcula o dano de um turno de Veneno, arredondado para baixo."""
+    decimos_percentuais = (
+        VENENO_PERCENTUAL_BASE * 10 + VENENO_DECIMOS_PERCENTUAIS_POR_INT * inteligencia
+    )
+    return VENENO_BASE + vida_maxima * decimos_percentuais // 1000
 
 
 def descrever_magia(nome: str) -> str:
@@ -33,9 +43,11 @@ def descrever_magia(nome: str) -> str:
             f"{magia.turnos} turnos, incluindo o turno da conjuração."
         )
     if nome == "Veneno":
+        percentual_por_int = f"{VENENO_DECIMOS_PERCENTUAIS_POR_INT / 10:g}".replace(".", ",")
         return (
-            f"{custo} Causa {VENENO_BASE} de dano base + 1 por ponto de "
-            f"{magia.atributo} a cada turno, por {magia.turnos} turnos. "
+            f"{custo} Por {magia.turnos} turnos, causa {VENENO_BASE} de dano base "
+            f"mais {VENENO_PERCENTUAL_BASE}% da vida máxima do alvo, com mais "
+            f"{percentual_por_int}% da vida máxima por ponto de {magia.atributo}. "
             "O primeiro dano ocorre no turno seguinte à conjuração."
         )
     return (

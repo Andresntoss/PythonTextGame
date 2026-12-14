@@ -978,7 +978,7 @@ class TesteJogo(unittest.TestCase):
                 self.assertTrue(any("Véu ativo" in msg and "turno 3/3" in msg for msg in mensagens))
             elif turno == 2:
                 self.assertIn("Efeito do Véu acabou.", mensagens)
-        self.assertEqual(alvo.vida, 400 - 3 * (30 + 20))
+        self.assertEqual(alvo.vida, 400 - 3 * (27 + 20))
         self.assertIn("Efeito do Veneno acabou.", combate.rodada("Ataque fraco"))
         self.assertNotIn("Efeito do Veneno acabou.", combate.rodada("Ataque fraco"))
 
@@ -1279,6 +1279,21 @@ class TesteJogo(unittest.TestCase):
         self.assertIn("Fragmento arcano", descartar.texto)
         self.assertIn("Cristal bruto [Incomum]", jogo.historico[-2])
 
+    def test_rolagem_de_ataque_mostra_o_modificador_do_dado(self):
+        sorteio = SorteioPrevisivel()
+        jogador = Personagem("Você")
+        inimigo = criar_inimigo("Escorpião das cinzas", 1, 560, 0)
+        combate = Combate(jogador, inimigo, sorteio)
+        for dado, percentual in ((1, "-25"), (9, "-6"), (11, "0"), (13, "+6"), (20, "+50")):
+            with self.subTest(dado=dado):
+                sorteio.randint = lambda _a, _b, valor=dado: valor
+                passos = combate.passos_ataque(inimigo, jogador, "Ataque forte", "")
+                self.assertEqual(
+                    next(passos),
+                    (f"{inimigo.nome} · d20 de ataque: {dado}. ({percentual}% no ataque)", False),
+                )
+                passos.close()
+
     def test_adversario_revela_dado_queda_dano_e_furia_em_etapas(self):
         jogo = self.escapar()
         alvo = criar_inimigo("Chefe dos bandidos", 20, 330, 8, "Machado", "Colete de couro")
@@ -1291,7 +1306,7 @@ class TesteJogo(unittest.TestCase):
         self.assertIn("Você: Defender.", jogo.historico[-1])
         esperado = (
             "Chefe dos bandidos: Ataque forte.",
-            "Chefe dos bandidos · d20 de ataque: 1.",
+            "Chefe dos bandidos · d20 de ataque: 1. (-25% no ataque)",
             "Chefe dos bandidos perde o equilíbrio e cai.",
             "Você perde ",
             "Fúria cheia. Golpe especial pronto!",

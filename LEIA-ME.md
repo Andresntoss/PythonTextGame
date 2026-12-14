@@ -54,8 +54,10 @@ tudo em troca de uma Seda lunar.
 No Santuário, cada guardião do Torneio da Centelha cobra duas Sedas lunares
 ou um Fragmento arcano.
 A vitória ensina Centelha (8 de Mana), Véu (7, reduz 25% do dano por três
-rodadas, incluindo a conjuração) ou Veneno (6, causa 15 + INT de dano no
-início de cada uma das próximas três rodadas).
+rodadas, incluindo a conjuração) ou Veneno (6 de Mana). Em cada uma das
+três rodadas seguintes, o Veneno causa 7 de dano mais 2% da vida máxima
+do alvo, com mais 0,2% da vida máxima por ponto de INT. A fração de PV
+é arredondada para baixo.
 
 Provações mostram o requisito e a chance antes da rolagem de d20. A janela
 Características exibe os efeitos dos seis atributos, equipamentos e contratos.
