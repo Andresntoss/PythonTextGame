@@ -15,6 +15,9 @@ from valdorna.nucleo.inimigos import RETRATOS
 from valdorna.ui.ficha_visual import Barra, Caracteristicas, mostrar_barras
 from valdorna.ui.recursos import ASSETS
 from valdorna.jogo import Jogo, Opcao
+from valdorna.persistencia.configuracoes import (
+    FONTE_MAXIMA, FONTE_MINIMA, Configuracoes, limitar_fonte,
+)
 from valdorna.persistencia.salvamento import ErroDeSave, SLOTS, Salvamento
 
 
@@ -60,6 +63,17 @@ class Janela:
         self.audio = Audio()
         self.janela_configuracoes: tk.Toplevel | None = None
         self.fonte_terminal = tkfont.nametofont("TkFixedFont", root=raiz).copy()
+        self.caminho_configuracoes = self.saves.pasta / "configuracoes.json"
+        fonte = int(self.fonte_terminal.cget("size"))
+        config = Configuracoes.carregar(self.caminho_configuracoes, abs(fonte))
+        self.configuracoes_salvas = config
+        self.audio.ajustar_volume(config.volume)
+        self.audio.ajustar_volume_musica(config.volume_musica)
+        self.audio.mudo = config.mudo
+        self.audio.musica_muda = config.musica_muda
+        self.fonte_terminal.configure(
+            size=-config.tamanho_fonte if fonte < 0 else config.tamanho_fonte
+        )
         self.retratos: dict[int, tk.PhotoImage] = {}
         self.detalhes: Caracteristicas | None = None
         raiz.title("Valdorna · V6")
@@ -576,6 +590,7 @@ class Janela:
             messagebox.showerror("Falha ao salvar", str(erro), parent=janela)
             return
         janela.destroy()
+        self.salvar_configuracoes()
         self.jogo.narrar(f"Partida salva no Slot {slot}.", "ganho")
         self.jogo.som("save")
         self.atualizar()
@@ -587,7 +602,12 @@ class Janela:
 
         janela = tk.Toplevel(self.raiz)
         self.janela_configuracoes = janela
+        def fechar_configuracoes() -> None:
+            self.salvar_configuracoes()
+            janela.destroy()
+
         janela.title("Configurações")
+        janela.protocol("WM_DELETE_WINDOW", fechar_configuracoes)
         janela.transient(self.raiz)
         janela.resizable(False, False)
         painel = ttk.Frame(janela, padding=16)
@@ -629,8 +649,8 @@ class Janela:
         def atualizar_fonte(delta: int = 0) -> None:
             tamanho.config(text=str(self.ajustar_fonte_terminal(delta)))
             atual = abs(int(self.fonte_terminal.cget("size")))
-            diminuir.state(["disabled" if atual == 8 else "!disabled"])
-            aumentar.state(["disabled" if atual == 28 else "!disabled"])
+            diminuir.state(["disabled" if atual == FONTE_MINIMA else "!disabled"])
+            aumentar.state(["disabled" if atual == FONTE_MAXIMA else "!disabled"])
 
         diminuir.config(command=partial(atualizar_fonte, -1))
         aumentar.config(command=partial(atualizar_fonte, 1))
@@ -639,7 +659,7 @@ class Janela:
         aumentar.pack(side="left")
         atualizar_fonte()
 
-        ttk.Button(painel, text="Fechar", command=janela.destroy).pack(anchor="e", pady=(8, 0))
+        ttk.Button(painel, text="Fechar", command=fechar_configuracoes).pack(anchor="e", pady=(8, 0))
 
     def barra_volume(
         self, painel: ttk.LabelFrame, titulo: str, inicial: int, ajustar: Callable[[int], None],
@@ -662,9 +682,26 @@ class Janela:
 
     def ajustar_fonte_terminal(self, delta: int) -> int:
         atual = int(self.fonte_terminal.cget("size"))
-        tamanho = max(8, min(28, abs(atual) + delta))
+        tamanho = limitar_fonte(abs(atual) + delta)
         self.fonte_terminal.configure(size=-tamanho if atual < 0 else tamanho)
         return tamanho
+
+    def salvar_configuracoes(self) -> None:
+        config = Configuracoes(
+            tamanho_fonte=abs(int(self.fonte_terminal.cget("size"))),
+            volume=self.audio.volume,
+            volume_musica=self.audio.volume_musica,
+            mudo=self.audio.mudo,
+            musica_muda=self.audio.musica_muda,
+        )
+        if config == self.configuracoes_salvas:
+            return
+        try:
+            config.salvar(self.caminho_configuracoes)
+        except OSError as erro:
+            messagebox.showwarning("Falha ao salvar configurações", str(erro), parent=self.raiz)
+        else:
+            self.configuracoes_salvas = config
 
     def monitorar_audio(self) -> None:
         self.audio.atualizar()
@@ -677,6 +714,7 @@ class Janela:
             self.raiz.after_cancel(self.timer_critico)
         if self.timer_corvo is not None:
             self.raiz.after_cancel(self.timer_corvo)
+        self.salvar_configuracoes()
         self.audio.fechar()
         self.raiz.destroy()
 

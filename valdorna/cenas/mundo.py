@@ -94,6 +94,9 @@ class Mundo:
         self.jogo.menu(*faixas, (
             f"Forragear ({self.forrageios}/{MAX_FORRAGEIO})",
             partial(self.forragear, nome), self.forrageios > 0,
+            "Ao forragear, você pode encontrar itens comuns desta área. "
+            f"Você tem até {MAX_FORRAGEIO} tentativas. Vencer um combate de expedição "
+            "recarrega as tentativas.",
         ))
 
     def preparar(self, regiao: str, faixa: int = 0) -> None:
