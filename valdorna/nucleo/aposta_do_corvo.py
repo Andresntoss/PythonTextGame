@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import random
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
-import random
-from typing import Iterable, Sequence
 
 NOME_JOGO_FANTASIOSO = "Aposta do Corvo"
 
@@ -27,7 +27,7 @@ PAYTABLE: dict[str, int] = {
 
 CATEGORY_LABELS: dict[str, str] = {
     "royal_flush": "Corte Suprema do Corvo (Royal Flush)",
-    "straight_flush": "Sequência Real (Straight Flush)",
+    "straight_flush": "Sequência do mesmo naipe (Straight Flush)",
     "four_of_a_kind": "Quadra",
     "full_house": "Casa Cheia (Full House)",
     "flush": "Naipe Fechado (Flush)",
@@ -166,7 +166,7 @@ def _is_straight(values: Sequence[int]) -> bool:
 
 def evaluate_hand(cards: Sequence[Card]) -> HandEvaluation:
     if len(cards) != 5:
-        raise ValueError("Uma mão de Aposta do Corvo deve conter exatamente 5 cartas.")
+        raise ValueError(f"Uma mão de {NOME_JOGO_FANTASIOSO} deve conter exatamente 5 cartas.")
 
     values = sorted(card.value for card in cards)
     suits = {card.suit for card in cards}

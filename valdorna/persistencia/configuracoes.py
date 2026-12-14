@@ -26,7 +26,7 @@ class Configuracoes:
         padrao = cls(limitar_fonte(fonte_padrao))
         try:
             dados = json.loads(caminho.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return padrao
         if not isinstance(dados, dict):
             return padrao

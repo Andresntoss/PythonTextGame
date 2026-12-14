@@ -16,6 +16,7 @@ from valdorna.cenas.estalo import Estalo
 from valdorna.dados.falas_bardo import FALAS_BARDO
 from valdorna.nucleo.guilda import CATALOGO, chave_contrato, regiao_contrato, sortear_quadro
 from valdorna.dados.itens import ITENS, dados_item
+from valdorna.nucleo.aposta_do_corvo import NOME_JOGO_FANTASIOSO
 from valdorna.nucleo.consumiveis import CURAS, POCAO
 from valdorna.nucleo.inventario import retirar
 from valdorna.nucleo.equipamento import detalhes_arma
@@ -125,7 +126,7 @@ class Cidade:
             ("Comprar itens", partial(self.loja, False, False)),
             ("Vender itens", partial(self.loja, False, True)),
             ("Jogar Estalo", self.estalo.abrir),
-            ("Jogar Aposta do Corvo", self.corvo.abrir),
+            (f"Jogar {NOME_JOGO_FANTASIOSO}", self.corvo.abrir),
             (f"Comprar bolsa de viagem · {BOLSA_PRECO} ouro", self.bolsa,
              self.p.capacidade == CAPACIDADE_MOCHILA_INICIAL
              and self.pode_fabricar(BOLSA_PRECO, RECEITA_BOLSA),

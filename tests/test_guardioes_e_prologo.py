@@ -3,7 +3,7 @@
 import unittest
 from collections import Counter
 
-from test_jogo import SorteioPrevisivel
+from tests.test_jogo import SorteioPrevisivel
 from valdorna.jogo import Jogo
 from valdorna.nucleo.combate import Combate, calcular_dano
 from valdorna.nucleo.guardioes import GUARDIOES

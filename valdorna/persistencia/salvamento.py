@@ -56,8 +56,11 @@ class Salvamento:
         return self.pasta / f"slot-{slot}.json"
 
     def ler(self, slot: int) -> dict:
-        with self.caminho(slot).open(encoding="utf-8") as arquivo:
-            dados = json.load(arquivo)
+        try:
+            with self.caminho(slot).open(encoding="utf-8") as arquivo:
+                dados = json.load(arquivo)
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as erro:
+            raise ErroDeSave("O arquivo de save não contém JSON válido.") from erro
         if not isinstance(dados, dict) or dados.get("versao") != VERSAO:
             raise ErroDeSave("Save em formato incompatível com o Valdorna V6.")
         return dados
@@ -139,10 +142,7 @@ class Salvamento:
         }
 
     def carregar(self, slot: int) -> Jogo:
-        try:
-            return self._validar(self.ler(slot))
-        except json.JSONDecodeError as erro:
-            raise ErroDeSave("O arquivo de save não contém JSON válido.") from erro
+        return self._validar(self.ler(slot))
 
     def _validar(self, dados: dict) -> Jogo:
         jogo = Jogo()

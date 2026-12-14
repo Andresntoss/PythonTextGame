@@ -3,6 +3,7 @@
 import tkinter as tk
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
@@ -75,6 +76,7 @@ class Janela:
             size=-config.tamanho_fonte if fonte < 0 else config.tamanho_fonte
         )
         self.retratos: dict[int, tk.PhotoImage] = {}
+        self.imagens_corvo: dict[Path, tk.PhotoImage | None] = {}
         self.detalhes: Caracteristicas | None = None
         raiz.title("Valdorna · V6")
         raiz.geometry("1180x720")
@@ -402,12 +404,10 @@ class Janela:
         visiveis = corvo.cartas_visiveis
         escolhendo = corvo.ativo and not corvo.revelando
         for i, (carta, mantida) in enumerate(
-            zip(corvo.partida.hand[:visiveis], corvo.partida.held)
+            zip(corvo.partida.hand[:visiveis], corvo.partida.held[:visiveis], strict=True)
         ):
             caminho = ASSETS / "cartas_corvo" / f"{carta.rank}_{carta.suit}.png"
-            imagem = None
-            if caminho.exists():
-                imagem = tk.PhotoImage(master=self.raiz, file=str(caminho)).subsample(2, 2)
+            imagem = self.imagem_carta_corvo(caminho)
             if escolhendo:
                 texto = f"{i + 1}. {'Mantida' if mantida else 'Trocar'}"
             else:
@@ -419,8 +419,18 @@ class Janela:
                 command=partial(self.escolher, str(i + 1)),
                 state="normal" if escolhendo else "disabled",
             )
-            botao.imagem_corvo = imagem
             botao.pack(side="left", padx=2)
+
+    def imagem_carta_corvo(self, caminho: Path) -> tk.PhotoImage | None:
+        if caminho not in self.imagens_corvo:
+            imagem = None
+            if caminho.is_file():
+                try:
+                    imagem = tk.PhotoImage(master=self.raiz, file=str(caminho)).subsample(2, 2)
+                except tk.TclError:
+                    pass
+            self.imagens_corvo[caminho] = imagem
+        return self.imagens_corvo[caminho]
 
     def mostrar_tutorial_combate(self) -> None:
         self.jogo.tutorial_combate_pendente = False

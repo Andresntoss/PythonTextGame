@@ -86,6 +86,14 @@ da tentativa. Uma falha reduz o refino da peça em um nível. O refino vale até
 - `valdorna/cenas/` coordena os fluxos de campanha, menus, viagens e expedições.
 - `valdorna/persistencia/` grava e valida os saves. `valdorna/ui/` contém a interface.
 
+## Testes
+
+Na raiz do projeto, execute:
+
+```powershell
+python -m unittest discover
+```
+
 ## Executável no Windows
 
 ```powershell

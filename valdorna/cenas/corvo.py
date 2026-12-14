@@ -1,9 +1,15 @@
 """Mesa da Aposta do Corvo no Mercado de Valdorna."""
 
+from collections.abc import Callable
 from functools import partial
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
 
-from valdorna.nucleo.aposta_do_corvo import ApostaDoCorvoGame, CATEGORY_LABELS, PAYTABLE
+from valdorna.nucleo.aposta_do_corvo import (
+    CATEGORY_LABELS,
+    NOME_JOGO_FANTASIOSO,
+    PAYTABLE,
+    ApostaDoCorvoGame,
+)
 from valdorna.regras.balanceamento import APOSTA_CORVO
 
 if TYPE_CHECKING:
@@ -25,7 +31,7 @@ class Corvo:
 
     def abrir(self) -> None:
         self.visivel = True
-        self.jogo.narrar("Aposta do Corvo. Receba cinco cartas, marque as que quer "
+        self.jogo.narrar(f"{NOME_JOGO_FANTASIOSO}. Receba cinco cartas, marque as que quer "
                          "manter e troque as demais uma única vez.", "local")
         self.menu()
 
@@ -41,7 +47,9 @@ class Corvo:
                     True,
                     "Alterne para trocar." if mantida else "Alterne para manter.",
                 )
-                for i, (carta, mantida) in enumerate(zip(self.partida.hand, self.partida.held))
+                for i, (carta, mantida) in enumerate(
+                    zip(self.partida.hand, self.partida.held, strict=True)
+                )
             ]
             self.jogo.menu(
                 *opcoes,
