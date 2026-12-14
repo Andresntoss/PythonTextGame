@@ -81,6 +81,44 @@ class Combate:
             for nome in nomes
         ] + magias
 
+    def detalhe_acao(self, acao: str) -> str:
+        """Descreve custo, efeito e dano de referência sem rolar o dado."""
+        if acao == "Levantar":
+            return "Gasta o turno para se levantar."
+
+        magia = MAGIAS.get(acao)
+        if magia:
+            detalhes = [f"Custa {magia.custo_mana} Mana"]
+            if self.jogador.mana < magia.custo_mana:
+                detalhes.append(f"Faltam {magia.custo_mana - self.jogador.mana} Mana")
+            if acao == "Véu":
+                detalhes.append(f"Reduz {REDUCAO_VEU_PERCENTUAL}% do dano recebido por {magia.turnos} turnos")
+            elif acao == "Veneno":
+                dano = self.dano_final(self.jogador, VENENO_BASE + self.jogador.atributos["INT"])
+                detalhes.append(f"{dano} de dano por turno, por {magia.turnos} turnos")
+            base = magia.base_dano
+        else:
+            custo, base, recupera = ACOES_COMBATE[acao]
+            detalhes = [f"Custa {custo} EST"]
+            if self.jogador.estamina < custo:
+                detalhes.append(f"Faltam {custo - self.jogador.estamina} EST")
+            if recupera:
+                detalhes.append(f"Recupera até {RECUPERACAO_ESTAMINA} EST")
+            if acao == "Defender":
+                detalhes.append(f"Reduz {DEFESA_PERCENTUAL}% do dano recebido do golpe")
+            elif acao == "Investida":
+                detalhes.append(f"{CHANCE_DERRUBAR * 100:g}% de chance de derrubar")
+            elif acao == "Golpe especial":
+                detalhes.append(f"Consome {FURIA_MAXIMA} de Fúria")
+
+        if base:
+            defesa = self.acao_prevista == "Defender"
+            dano = calcular_dano(self.jogador, self.inimigo, acao, defesa)
+            dano = self.dano_final(self.jogador, dano)
+            guarda = " com o alvo em guarda" if defesa else ""
+            detalhes.append(f"{dano} de dano no d20 {D20_NEUTRO}{guarda}, sem crítico")
+        return " · ".join(detalhes)
+
     def escolher_inimigo(self) -> str:
         if self.inimigo.caido:
             return "Levantar"
@@ -276,6 +314,8 @@ class Combate:
         derrubou = bool(alvo.vida and acao == "Investida" and self.sorteio.random() < CHANCE_DERRUBAR)
         prefixo = "Crítico! " if critico else ""
         mensagem = f"{prefixo}{alvo.nome} perde {dano} de vida."
+        if resposta == "Defender":
+            mensagem += f" {alvo.nome} estava em guarda."
         if absorvido:
             mensagem += f" O escudo arcano absorve {absorvido} ({self.escudo}/{self.escudo_maximo})."
         yield mensagem, not (furia_cheia or derrubou)

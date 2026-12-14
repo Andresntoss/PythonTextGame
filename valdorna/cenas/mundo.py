@@ -21,6 +21,7 @@ from valdorna.nucleo.inventario import Pilha, distribuir_pilhas, espacos_ocupado
 from valdorna.nucleo.personagem import Personagem
 from valdorna.nucleo.guardioes import GUARDIOES, PAGAMENTOS_TORNEIO, PRECO_TORNEIO
 from valdorna.dados.trilhas import TRILHAS, TRILHAS_BLOQUEADAS
+from valdorna.regras.magias import descrever_magia
 
 if TYPE_CHECKING:
     from valdorna.jogo import Jogo
@@ -458,7 +459,12 @@ class Mundo:
     def menu_pagamento_torneio(self, magia: str) -> None:
         if magia not in GUARDIOES or magia in self.p.habilidades or self.no_torneio:
             return
-        self.jogo.narrar(f"Como deseja desafiar o {GUARDIOES[magia].nome}?", "local")
+        guardiao = GUARDIOES[magia]
+        self.jogo.narrar(guardiao.introducao, "local")
+        self.jogo.narrar(
+            f"Ao vencer {guardiao.nome}, você aprende {magia}. {descrever_magia(magia)}"
+        )
+        self.jogo.narrar(f"Como deseja desafiar o {guardiao.nome}?", "local")
         opcoes = [
             (f"Pagar {quantidade} {nome}", partial(self.torneio, magia, item),
              self.p.mochila[item] >= quantidade, f"Na mochila: {self.p.mochila[item]}")

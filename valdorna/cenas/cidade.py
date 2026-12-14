@@ -140,9 +140,13 @@ class Cidade:
 
     def refinador(self) -> None:
         self.jogo.narrar(
-            "«A cidade está precisando de materiais. Traga os que estão na lista "
-            "e eu tento refinar sua arma. A partir do +4, posso falhar.»"
-        )
+    "===============================\n"
+    "«A cidade precisa de suprimentos, forasteiro.\n"
+    "Reúna os materiais da lista e eu refino sua arma com capricho.\n"
+    "Cada nível de refino acrescenta 2 pontos de dano físico.\n"
+    "Do +3 pro +4, existe risco de falha. Daí em diante também.\n"
+    "Mas posso usar um Fragmento Arcano para aumentar suas chances.»"
+)
         self.menu_refino()
 
     def menu_refino(self) -> None:

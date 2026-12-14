@@ -38,6 +38,8 @@ class Audio:
     def __init__(self) -> None:
         self.mudo = False
         self.musica_muda = False
+        self.volume = 100
+        self.volume_musica = 100
         self.disponivel = False
         self.local = ""
         self.trilha = ""
@@ -59,12 +61,38 @@ class Audio:
             self.efeitos = {
                 evento: self.carregar(mixer, faixa) for evento, faixa in faixas.items()
             }
-            for efeito in self.efeitos.values():
-                efeito.set_volume(0.24)
             self.mixer = mixer
             self.disponivel = True
+            self.ajustar_volume(self.volume)
         except (OSError, error):
             mixer.quit()
+
+    def ajustar_volume(self, percentual: int) -> None:
+        """Escala a mixagem de todos os canais pelo volume geral."""
+        self.volume = max(0, min(100, percentual))
+        if not self.disponivel:
+            return
+        for efeito in self.efeitos.values():
+            efeito.set_volume(self._intensidade(0.24))
+        self.bardo.set_volume(self._intensidade(0.42))
+        self._ajustar_ambiente()
+        self._aplicar_volume_musica()
+
+    def ajustar_volume_musica(self, percentual: int) -> None:
+        """Ajusta somente a trilha, dentro do volume geral."""
+        self.volume_musica = max(0, min(100, percentual))
+        if self.disponivel:
+            self._aplicar_volume_musica()
+
+    def _aplicar_volume_musica(self) -> None:
+        self.mixer.music.set_volume(self._intensidade(0.23) * self.volume_musica / 100)
+
+    def _intensidade(self, base: float) -> float:
+        return base * self.volume / 100
+
+    def _ajustar_ambiente(self) -> None:
+        base = 0.10 if self.bardo.get_busy() else 0.22
+        self.ambiente.set_volume(self._intensidade(base))
 
     @staticmethod
     def carregar(mixer, faixa: str):
@@ -77,7 +105,7 @@ class Audio:
         if local == "Taverna" and not self.mudo:
             self.prazo_saida = None
             self.ambiente.stop()
-            self.ambiente.set_volume(0.22)
+            self.ambiente.set_volume(self._intensidade(0.22))
             self.ambiente.play(self.faixa_taverna, loops=-1, fade_ms=500)
         else:
             self.ambiente.fadeout(500)
@@ -96,15 +124,15 @@ class Audio:
             self.mixer.music.stop()
             return
         self.mixer.music.load(str(caminho))
-        self.mixer.music.set_volume(0.23)
+        self._aplicar_volume_musica()
         self.mixer.music.play(-1, fade_ms=500)
 
     def tocar(self, evento: str) -> None:
         if not self.disponivel or self.mudo:
             return
         if evento == "bardo" and self.local == "Taverna":
-            self.ambiente.set_volume(0.10)
-            self.bardo.set_volume(0.42)
+            self.ambiente.set_volume(self._intensidade(0.10))
+            self.bardo.set_volume(self._intensidade(0.42))
             self.bardo.play(self.sorteio.choice(self.repertorio))
         elif evento in self.efeitos:
             self.efeitos[evento].play()
@@ -117,7 +145,7 @@ class Audio:
             self.bardo.stop()
             self.prazo_saida = None
         if self.local == "Taverna" and not self.bardo.get_busy():
-            self.ambiente.set_volume(0.22)
+            self.ambiente.set_volume(self._intensidade(0.22))
 
     def alternar_mudo(self) -> None:
         if not self.disponivel:
